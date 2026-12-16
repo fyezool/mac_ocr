@@ -1,0 +1,100 @@
+{
+  "corpus_version" : "real-v1-photo-sim",
+  "files" : [
+    {
+      "degradations" : [
+        "perspective",
+        "blur 0.7",
+        "vignette",
+        "jpeg 0.82"
+      ],
+      "filename" : "receipt_photo.jpg",
+      "notes" : "Receipt on gradient table background with speckle noise",
+      "reference" : "receipt_photo.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "vignette",
+        "blur 0.5",
+        "jpeg 0.85"
+      ],
+      "filename" : "book_page.jpg",
+      "notes" : "Book paragraph with binder shadow and page gradient",
+      "reference" : "book_page.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "perspective",
+        "blur 0.8",
+        "exposure -0.15",
+        "jpeg 0.8"
+      ],
+      "filename" : "whiteboard.jpg",
+      "notes" : "Marker board with smudge ghosts",
+      "reference" : "whiteboard.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "strong perspective",
+        "glare gradient",
+        "blur 0.6",
+        "jpeg 0.78"
+      ],
+      "filename" : "sign.jpg",
+      "notes" : "Blue directional sign photographed at an angle",
+      "reference" : "sign.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "downscale 0.5x + upscale",
+        "blur 1.1",
+        "jpeg 0.55"
+      ],
+      "filename" : "screenshot_photo.jpg",
+      "notes" : "Screen content photographed (resampling + heavy JPEG)",
+      "reference" : "screenshot_photo.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "spotlight falloff",
+        "vignette 0.85",
+        "blur 0.6",
+        "jpeg 0.8"
+      ],
+      "filename" : "menu.jpg",
+      "notes" : "Café menu in warm low light",
+      "reference" : "menu.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "print speckle noise",
+        "blur 0.7",
+        "contrast 0.94",
+        "jpeg 0.72"
+      ],
+      "filename" : "newspaper.jpg",
+      "notes" : "Two-column newsprint with aged paper",
+      "reference" : "newspaper.txt",
+      "simulated" : true
+    },
+    {
+      "degradations" : [
+        "rotated label (10°)",
+        "perspective",
+        "blur 0.6",
+        "jpeg 0.8"
+      ],
+      "filename" : "label.jpg",
+      "notes" : "Product label photographed at an angle",
+      "reference" : "label.txt",
+      "simulated" : true
+    }
+  ],
+  "simulated_warning" : "Rendered text with simulated photographic degradations — NOT real photographs. See gen_real_corpus.swift header."
+}

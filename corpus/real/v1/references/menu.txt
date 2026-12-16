@@ -1,0 +1,6 @@
+MAKANAN
+Nasi Lemak ....... RM 12
+Mee Hailam ....... RM 14
+MINUMAN
+Teh Tarik ........ RM 4
+Kopi O ........... RM 3

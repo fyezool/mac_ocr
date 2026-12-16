@@ -43,6 +43,7 @@ reasonix.toml
 
 # Cross-machine benchmark corpus runs (not committed)
 corpus/results/
+corpus/real/v1/results/
 
 # Browser automation (playwright) artifacts
 .playwright-mcp/

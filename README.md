@@ -270,6 +270,30 @@ python3 tools/cross_compare.py          # prints table + writes corpus/results/c
 > on real-world accuracy. A real-world corpus (`corpus/real/v1/…`) is the
 > intended next step and needs real labeled images.
 
+## Photo-simulated corpus (`corpus/real/v1`)
+
+`tools/gen_real_corpus.swift` renders 8 scenes (receipt on a table, book page,
+whiteboard, street sign, photographed screenshot, café menu, newspaper, product
+label) and applies photographic degradations — perspective warp, blur, glare/
+vignette, noise speckle, downscale resampling, JPEG artifacts. These are
+**simulated** photos, not real ones: ground truth is the exact rendered string,
+so CER stays exact by construction, but the difficulty profile (rotated label,
+low light, glare) is capture-like rather than pristine.
+
+```bash
+swift tools/gen_real_corpus.swift            # regenerate corpus/real/v1
+swift run -c release --package-path OCRBenchmark OCRBenchmark \
+  corpus/real/v1/images --legacy-engine --references corpus/real/v1/references
+```
+
+Baseline on this machine (M3 Pro, legacy engine): macro CER **0.112**, micro
+0.069 — hardest is the rotated label (0.48), easiest the resampled screenshot
+(~0). The macOS 26 documents engine measured *worse* on these photos (macro
+0.322, whiteboard unreadable) — a useful reminder to benchmark before trusting
+the newer engine on camera input. To benchmark **real** phone photos, drop an
+image + same-basename transcript into `corpus/real/v1/{images,references}` and
+add a manifest entry with `"simulated": false`; no code changes needed.
+
 ## Requirements
 
 - macOS 15+ (macOS 26 recommended for Document Intelligence)

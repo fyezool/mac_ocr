@@ -1,0 +1,5 @@
+SPRINT 14 — NOTES
+- Fix OCR retry bug (P1)
+- Benchmark on M1 vs M3 Pro
+- Order: invoice > receipt > menu
+- Ship DMG Friday

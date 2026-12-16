@@ -1,0 +1,5 @@
+Invoice #INV-2049
+Billed to: Hadiman Trading
+Amount due: RM 1,250.00
+Due date: 30 Jun 2026
+Payment ref: PAY-88123
