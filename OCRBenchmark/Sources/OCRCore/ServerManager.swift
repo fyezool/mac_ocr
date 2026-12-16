@@ -182,7 +182,10 @@ public final class ServerManager: NSObject, @unchecked Sendable {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = CFSwapInt16HostToBig(port)
-        addr.sin_addr.s_addr = inet_addr(self.address)
+        // Bind all interfaces: `address` (primary LAN IP) is only the
+        // *display* address. Binding that one IP breaks reachability when
+        // the Mac joins another subnet/VPN or has multiple NICs.
+        addr.sin_addr.s_addr = INADDR_ANY
         let r = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 Darwin.bind(sockfd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
@@ -194,7 +197,7 @@ public final class ServerManager: NSObject, @unchecked Sendable {
             notifyStatus(error: "bind() failed (port \(port) may be in use)")
             return
         }
-        guard Darwin.listen(sockfd, 5) == 0 else {
+        guard Darwin.listen(sockfd, 16) == 0 else {
             Darwin.close(sockfd)
             sockfd = -1
             notifyStatus(error: "listen() failed")
