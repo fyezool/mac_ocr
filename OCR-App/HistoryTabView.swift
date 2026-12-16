@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - History Tab
 
 struct HistoryTabView: View {
-    @EnvironmentObject private var app: OCRViewModel
+    @Environment(OCRViewModel.self) private var app: OCRViewModel
     @State private var expandedID: UUID?
 
     var body: some View {
@@ -79,7 +79,6 @@ private struct HistoryRow: View {
     let entry: HistoryEntry
     let isExpanded: Bool
     let onToggle: () -> Void
-    @State private var expandedItemIndex: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -23,8 +23,6 @@ enum AppTab: String, CaseIterable, Identifiable {
 // MARK: - Content View
 
 struct ContentView: View {
-    @EnvironmentObject private var app: OCRViewModel
-    @EnvironmentObject private var server: ServerViewModel
     @State private var selectedTab: AppTab? = .ocr
 
     var body: some View {
@@ -58,13 +56,10 @@ struct ContentView: View {
         switch selectedTab {
         case .ocr:
             OCRTabView()
-                .environmentObject(app)
         case .server:
             ServerTabView()
-                .environmentObject(server)
         case .history:
             HistoryTabView()
-                .environmentObject(app)
         case nil:
             Text("Select a tab")
                 .foregroundStyle(.secondary)

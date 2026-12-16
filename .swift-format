@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "indentation": {
+    "spaces": 4
+  },
+  "lineBreaking": {
+    "rules": {
+      "respectsExistingLineBreaks": true
+    }
+  },
+  "ruleSelection": {
+    "disabled": []
+  }
+}

@@ -5,8 +5,32 @@ import UniformTypeIdentifiers
 // MARK: - OCR Tab
 
 struct OCRTabView: View {
-    @EnvironmentObject private var app: OCRViewModel
+    @Environment(OCRViewModel.self) private var app: OCRViewModel
     @State private var isHovering = false
+
+    // Manual bindings into the @Observable model's nested settings struct
+    // (@Environment values can't be $ projected; onChange persists changes).
+    private var modeBinding: Binding<RecognitionMode> {
+        Binding(get: { app.settings.mode }, set: { app.settings.mode = $0 })
+    }
+    private var languagePresetBinding: Binding<LanguagePreset> {
+        Binding(get: { app.settings.languagePreset }, set: { app.settings.languagePreset = $0 })
+    }
+    private var autoDetectBinding: Binding<Bool> {
+        Binding(get: { app.settings.automaticallyDetectsLanguage }, set: { app.settings.automaticallyDetectsLanguage = $0 })
+    }
+    private var enhanceBinding: Binding<Bool> {
+        Binding(get: { app.settings.enhanceSmallText }, set: { app.settings.enhanceSmallText = $0 })
+    }
+    private var thresholdBinding: Binding<Double> {
+        Binding(get: { app.settings.adaptiveThreshold }, set: { app.settings.adaptiveThreshold = $0 })
+    }
+    private var customWordsBinding: Binding<String> {
+        Binding(get: { app.settings.customWordsString }, set: { app.settings.customWordsString = $0 })
+    }
+    private var selectedResultBinding: Binding<Int> {
+        Binding(get: { app.selectedResultIndex }, set: { app.selectedResultIndex = $0 })
+    }
 
     var body: some View {
         ScrollView {
@@ -39,6 +63,9 @@ struct OCRTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .contentShape(Rectangle())
+        .onChange(of: app.settings) { _, _ in
+            app.persistSettings()
+        }
         .onDrop(of: [.fileURL, .url, UTType("public.file-url") ?? .fileURL], isTargeted: $isHovering) { providers in
             handleDrop(providers: providers)
             return true
@@ -153,7 +180,7 @@ struct OCRTabView: View {
             .padding(.bottom, 4)
 
             if let r = app.results, r.count > 1 {
-                Picker("File:", selection: $app.selectedResultIndex) {
+                Picker("File:", selection: selectedResultBinding) {
                     ForEach(Array(r.enumerated()), id: \.offset) { i, item in
                         let suffix = item.error != nil ? " ⚠️" : ""
                         Text("\(i + 1). \(item.filename)\(suffix)").tag(i)
@@ -297,7 +324,7 @@ struct OCRTabView: View {
     private var settingsControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Picker("Mode:", selection: $app.settings.mode) {
+                Picker("Mode:", selection: modeBinding) {
                     ForEach(RecognitionMode.allCases) { mode in
                         Text(mode.label).tag(mode)
                     }
@@ -305,7 +332,7 @@ struct OCRTabView: View {
                 .pickerStyle(.segmented)
                 .help(app.settings.mode.help)
 
-                Picker("Language:", selection: $app.settings.languagePreset) {
+                Picker("Language:", selection: languagePresetBinding) {
                     ForEach(LanguagePreset.allCases) { preset in
                         Text(preset.label).tag(preset)
                     }
@@ -315,12 +342,12 @@ struct OCRTabView: View {
             }
 
             HStack(spacing: 16) {
-                Toggle("Auto-detect language", isOn: $app.settings.automaticallyDetectsLanguage)
+                Toggle("Auto-detect language", isOn: autoDetectBinding)
                     .toggleStyle(.checkbox)
                     .font(.subheadline)
                     .help("Detect the dominant language per image instead of using only the preset")
 
-                Toggle("Enhance small text", isOn: $app.settings.enhanceSmallText)
+                Toggle("Enhance small text", isOn: enhanceBinding)
                     .toggleStyle(.checkbox)
                     .font(.subheadline)
                     .help("Re-OCR small-text regions upscaled (structured pipeline; Accurate/Fast modes)")
@@ -331,7 +358,7 @@ struct OCRTabView: View {
                 HStack(spacing: 8) {
                     Text("Adaptive threshold:")
                         .font(.subheadline)
-                    Slider(value: $app.settings.adaptiveThreshold, in: 0.5...0.95, step: 0.05)
+                    Slider(value: thresholdBinding, in: 0.5...0.95, step: 0.05)
                     Text(String(format: "%.2f", app.settings.adaptiveThreshold))
                         .font(.caption.monospaced())
                         .frame(width: 36, alignment: .leading)
@@ -342,7 +369,7 @@ struct OCRTabView: View {
             HStack(spacing: 8) {
                 Text("Custom words:")
                     .font(.subheadline)
-                TextField("comma-separated vocabulary, e.g. Sdn Bhd, SST, RM", text: $app.settings.customWordsString)
+                TextField("comma-separated vocabulary, e.g. Sdn Bhd, SST, RM", text: customWordsBinding)
                     .textFieldStyle(.roundedBorder)
                     .font(.callout)
             }

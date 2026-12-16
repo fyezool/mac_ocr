@@ -14,11 +14,11 @@ let package = Package(
         .target(
             name: "OCRCore",
             dependencies: [],
-            // Swift 5 language mode matches the app target's SWIFT_VERSION so the
-            // shared files (including the socket server) compile identically in
-            // both the package and the Xcode app without a strict-concurrency
-            // refactor of the server right now.
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            // Swift 6 language mode (strict concurrency) in both the package
+            // and the app target — the shared files compile identically in
+            // both, and `VisionGate`/`ServerManager` carry the `@unchecked
+            // Sendable` annotations their synchronization justifies.
+            swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(
             name: "OCRCoreTests",

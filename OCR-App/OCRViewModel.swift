@@ -61,7 +61,7 @@ enum LanguagePreset: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct OCRSettings: Codable {
+struct OCRSettings: Codable, Equatable {
     var mode: RecognitionMode = .accurate
     var languagePreset: LanguagePreset = .english
     var automaticallyDetectsLanguage = true
@@ -126,21 +126,22 @@ enum ExportFormat: String, CaseIterable {
 // MARK: - OCR State
 
 @MainActor
-final class OCRViewModel: ObservableObject {
-    @Published var files: [URL] = []
-    @Published var results: [OCRItem]?
-    @Published var isBusy = false
-    @Published var isCollecting = false
-    @Published var errorMessage: String?
-    @Published var elapsed: TimeInterval = 0
-    @Published var selectedResultIndex: Int = 0
-    @Published var isDragOver = false
-    @Published var progressDone = 0
-    @Published var progressTotal = 0
-    @Published var settings = OCRSettings() {
-        didSet { saveSettings() }
-    }
-    @Published private(set) var history: [HistoryEntry] = []
+@Observable
+final class OCRViewModel {
+    var files: [URL] = []
+    var results: [OCRItem]?
+    var isBusy = false
+    var isCollecting = false
+    var errorMessage: String?
+    var elapsed: TimeInterval = 0
+    var selectedResultIndex: Int = 0
+    var isDragOver = false
+    var progressDone = 0
+    var progressTotal = 0
+    var settings = OCRSettings()
+    /// Mutated only by the view model itself (append/clear + persistence);
+    /// views read it. Internal so @Observable tracks it.
+    var history: [HistoryEntry] = []
 
     private var generation = 0
     private var ocrTask: Task<Void, Never>?
@@ -176,7 +177,9 @@ final class OCRViewModel: ObservableObject {
         }
     }
 
-    private func saveSettings() {
+    /// Persist current settings. Called by the OCR tab's
+    /// `onChange(of: settings)` — @Observable properties can't carry didSet.
+    func persistSettings() {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         UserDefaults.standard.set(data, forKey: Self.settingsKey)
     }

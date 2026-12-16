@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Server Tab
 
 struct ServerTabView: View {
-    @EnvironmentObject private var server: ServerViewModel
+    @Environment(ServerViewModel.self) private var server: ServerViewModel
 
     var body: some View {
         ScrollView {

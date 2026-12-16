@@ -4,12 +4,13 @@ import SwiftUI
 // MARK: - Server ViewModel
 
 @MainActor
-final class ServerViewModel: ObservableObject {
-    @Published var isRunning = false
-    @Published var address: String = ""
-    @Published var logs: [ServerLogEntry] = []
-    @Published var errorMessage: String?
-    @Published var clients: [ConnectedClient] = []
+@Observable
+final class ServerViewModel {
+    var isRunning = false
+    var address: String = ""
+    var logs: [ServerLogEntry] = []
+    var errorMessage: String?
+    var clients: [ConnectedClient] = []
 
     private let server = ServerManager()
 
