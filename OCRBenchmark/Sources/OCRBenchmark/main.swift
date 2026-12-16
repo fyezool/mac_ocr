@@ -49,7 +49,7 @@ struct OCRBenchmark {
         var strictWerDistSum = 0
         var strictWerRefSum = 0
         var strictExactSum = 0.0
-        var perFile: [[String: Any]] = []
+        var perFile: [AccuracyPerFile] = []
     }
 
     // MARK: - Entry
@@ -286,7 +286,7 @@ struct OCRBenchmark {
         var walls: [Double] = []
         var throughputs: [Double] = []
         var p95s: [Double] = []
-        var runsJSON: [[String: Any]] = []
+        var runsJSON: [RepeatedPass] = []
         for i in 1...n {
             let (results, wall) = await runSinglePass(images: images, options: options)
             let (_, p95, _) = percentiles(results.map(\.duration))
@@ -294,10 +294,9 @@ struct OCRBenchmark {
             walls.append(wall)
             throughputs.append(t)
             p95s.append(p95 * 1000)
-            runsJSON.append([
-                "run": i, "wall_clock_seconds": wall, "throughput_img_s": t,
-                "p95_latency_ms": p95 * 1000,
-            ])
+            runsJSON.append(
+                RepeatedPass(
+                    run: i, wallClockSeconds: wall, throughputImgS: t, p95LatencyMs: p95 * 1000))
         }
 
         func stats(_ a: [Double]) -> (median: Double, min: Double, max: Double, stddev: Double) {
@@ -326,26 +325,26 @@ struct OCRBenchmark {
                 + String(format: "%.0f", p.stddev))
 
         if options.outputFormat == .json {
-            let output: [String: Any] = [
-                "schema_version": "1.0",
-                "corpus_version": options.corpusVersion ?? "",
-                "mode": "single_repeated",
-                "runs": n,
-                "environment": environmentInfo(),
-                "ocr": ocrInfo(
+            let output = RepeatedRunOutput(
+                schemaVersion: "1.0",
+                corpusVersion: options.corpusVersion ?? "",
+                mode: "single_repeated",
+                runs: n,
+                environment: environmentInfo(),
+                ocr: ocrInfo(
                     level: levelLabel, concurrency: options.concurrency ?? 4,
                     autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"],
                     legacyEngine: options.legacyEngine),
-                "median": [
-                    "wall_clock_seconds": w.median,
-                    "throughput_img_s": th.median,
-                    "p95_latency_ms": p.median,
-                    "min_wall_seconds": w.min,
-                    "max_wall_seconds": w.max,
-                    "wall_stddev_seconds": w.stddev,
-                ],
-                "passes": runsJSON,
-            ]
+                median: RepeatedMedian(
+                    wallClockSeconds: w.median,
+                    throughputImgS: th.median,
+                    p95LatencyMs: p.median,
+                    minWallSeconds: w.min,
+                    maxWallSeconds: w.max,
+                    wallStddevSeconds: w.stddev
+                ),
+                passes: runsJSON
+            )
             emitJSON(output, path: options.jsonPath)
         }
     }
@@ -363,7 +362,7 @@ struct OCRBenchmark {
                 + pad("p95(ms)", 11) + "p99(ms)")
         print(String(repeating: "─", count: 60))
 
-        var runs: [[String: Any]] = []
+        var runs: [SweepRun] = []
         for level in levels {
             var config = OCRConfiguration.default
             if options.useFast { config.recognitionLevel = .fast }
@@ -390,33 +389,33 @@ struct OCRBenchmark {
                     + pad(String(format: "%.0f", p95 * 1000), 11)
                     + String(format: "%.0f", p99 * 1000))
 
-            var run: [String: Any] = [
-                "concurrency": concurrencyInfo(requested: level),
-                "wall_clock_seconds": elapsed,
-                "throughput_img_s": throughput,
-                "p50_latency_ms": p50 * 1000,
-                "p95_latency_ms": p95 * 1000,
-                "p99_latency_ms": p99 * 1000,
-                "successful": successful,
-                "failed": failed,
-                "empty": empty,
-            ]
-            if let accuracy { run["accuracy"] = accuracyJSON(accuracy) }
-            runs.append(run)
+            runs.append(
+                SweepRun(
+                    concurrency: concurrencyInfo(requested: level),
+                    wallClockSeconds: elapsed,
+                    throughputImgS: throughput,
+                    p50LatencyMs: p50 * 1000,
+                    p95LatencyMs: p95 * 1000,
+                    p99LatencyMs: p99 * 1000,
+                    successful: successful,
+                    failed: failed,
+                    empty: empty,
+                    accuracy: accuracy.map { accuracyJSON($0) }
+                ))
         }
 
         if options.outputFormat == .json {
-            let output: [String: Any] = [
-                "schema_version": "1.0",
-                "corpus_version": options.corpusVersion ?? "",
-                "mode": "sweep",
-                "environment": environmentInfo(),
-                "ocr": ocrInfo(
+            let output = SweepOutput(
+                schemaVersion: "1.0",
+                corpusVersion: options.corpusVersion ?? "",
+                mode: "sweep",
+                environment: environmentInfo(),
+                ocr: ocrInfo(
                     level: levelLabel, concurrency: 0, autoLang: options.useAutoLang,
                     languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
-                "concurrency_levels": levels,
-                "runs": runs,
-            ]
+                concurrencyLevels: levels,
+                runs: runs
+            )
             emitJSON(output, path: options.jsonPath)
         }
     }
@@ -428,8 +427,8 @@ struct OCRBenchmark {
         var wall: TimeInterval = 0
         var retriedFiles = 0
         var accuracy: AccuracySummary?
-        var stats: [String: Any] = [:]
-        var perFile: [[String: Any]] = []
+        var stats: RunStatsBlock = .zero
+        var perFile: [AdaptivePerFile] = []
     }
 
     /// fast probe → retry accurate on low-confidence items, compared against an
@@ -470,19 +469,19 @@ struct OCRBenchmark {
             print(
                 "   " + pad("Items/s", 16)
                     + pad(
-                        String(format: "%.2f", adaptiveStats["throughput_items_s"] as? Double ?? 0),
+                        String(format: "%.2f", adaptiveStats.throughputItemsS),
                         18)
-                    + String(format: "%.2f", baselineStats["throughput_items_s"] as? Double ?? 0))
+                    + String(format: "%.2f", baselineStats.throughputItemsS))
             print(
                 "   " + pad("p50 (ms)", 16)
                     + pad(
-                        String(format: "%.0f", adaptiveStats["p50_latency_ms"] as? Double ?? 0), 18)
-                    + String(format: "%.0f", baselineStats["p50_latency_ms"] as? Double ?? 0))
+                        String(format: "%.0f", adaptiveStats.p50LatencyMs), 18)
+                    + String(format: "%.0f", baselineStats.p50LatencyMs))
             print(
                 "   " + pad("p95 (ms)", 16)
                     + pad(
-                        String(format: "%.0f", adaptiveStats["p95_latency_ms"] as? Double ?? 0), 18)
-                    + String(format: "%.0f", baselineStats["p95_latency_ms"] as? Double ?? 0))
+                        String(format: "%.0f", adaptiveStats.p95LatencyMs), 18)
+                    + String(format: "%.0f", baselineStats.p95LatencyMs))
             if let a = accuracyAdaptive, let b = accuracyBaseline, a.compared > 0, b.compared > 0 {
                 print(
                     "   " + pad("CER macro (%)", 16)
@@ -504,26 +503,26 @@ struct OCRBenchmark {
             print("   Wall speedup: \(String(format: "%.2f", speedup))× → \(verdict)")
         } else {
             var adaptive = adaptiveStats
-            if let accuracyAdaptive { adaptive["accuracy"] = accuracyJSON(accuracyAdaptive) }
-            adaptive["per_file"] = result.perFile
+            adaptive.accuracy = accuracyAdaptive.map { accuracyJSON($0) }
+            adaptive.perFile = result.perFile
             var baseline = baselineStats
-            if let accuracyBaseline { baseline["accuracy"] = accuracyJSON(accuracyBaseline) }
-            let output: [String: Any] = [
-                "schema_version": "1.0",
-                "corpus_version": options.corpusVersion ?? "",
-                "mode": "adaptive",
-                "environment": environmentInfo(),
-                "ocr": ocrInfo(
+            baseline.accuracy = accuracyBaseline.map { accuracyJSON($0) }
+            let output = AdaptiveRunOutput(
+                schemaVersion: "1.0",
+                corpusVersion: options.corpusVersion ?? "",
+                mode: "adaptive",
+                environment: environmentInfo(),
+                ocr: ocrInfo(
                     level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang,
                     languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
-                "engines": adaptiveEngineInfo(legacyEngine: options.legacyEngine),
-                "adaptive_threshold": threshold,
-                "retried_files": result.retriedFiles,
-                "total_files": images.count,
-                "adaptive": adaptive,
-                "baseline_accurate": baseline,
-                "speedup_wall_x": wall > 0 ? baseWall / wall : 0,
-            ]
+                engines: adaptiveEngineInfo(legacyEngine: options.legacyEngine),
+                adaptiveThreshold: threshold,
+                retriedFiles: result.retriedFiles,
+                totalFiles: images.count,
+                adaptive: adaptive,
+                baselineAccurate: baseline,
+                speedupWallX: wall > 0 ? baseWall / wall : 0
+            )
             emitJSON(output, path: options.jsonPath)
         }
     }
@@ -602,26 +601,26 @@ struct OCRBenchmark {
         // Per-phase latency so adaptive p95 can be attributed to fast vs retry.
         var stats = runStats(finalItems, wall: wall)
         let (_, fastP95, _) = percentiles(fastItems.map(\.duration))
-        stats["fast_pass_p95_ms"] = fastP95 * 1000
+        stats.fastPassP95Ms = fastP95 * 1000
         if !accurateItems.isEmpty {
             let (_, retryP95, _) = percentiles(accurateItems.map(\.duration))
-            stats["retry_pass_p95_ms"] = retryP95 * 1000
+            stats.retryPassP95Ms = retryP95 * 1000
         }
 
-        var perFile: [[String: Any]] = []
+        var perFile: [AdaptivePerFile] = []
         for item in fastItems {
             let source = item.sourcePath ?? item.filename
             let retried = accurateBySource[source] != nil
-            var entry: [String: Any] = [
-                "filename": item.filename,
-                "engine_used": retried ? "fast+accurate" : "fast",
-                "mean_confidence": item.meanConfidence ?? NSNull(),
-                "min_confidence": item.minConfidence ?? NSNull(),
-                "p10_confidence": item.p10Confidence ?? NSNull(),
-                "low_conf_ratio": item.lowConfidenceRatio ?? NSNull(),
-            ]
-            if retried { entry["retry_reason"] = retryReason[source] ?? "confidence" }
-            perFile.append(entry)
+            perFile.append(
+                AdaptivePerFile(
+                    filename: item.filename,
+                    engineUsed: retried ? "fast+accurate" : "fast",
+                    meanConfidence: item.meanConfidence,
+                    minConfidence: item.minConfidence,
+                    p10Confidence: item.p10Confidence,
+                    lowConfRatio: item.lowConfidenceRatio,
+                    retryReason: retried ? (retryReason[source] ?? "confidence") : nil
+                ))
         }
 
         var result = AdaptiveRunResult()
@@ -663,7 +662,7 @@ struct OCRBenchmark {
                 + pad("p50(ms)", 11) + pad("p95(ms)", 11) + pad("CER%", 9) + "WER%")
         print(String(repeating: "─", count: 60))
 
-        var runs: [[String: Any]] = []
+        var runs: [RunStatsBlock] = []
         for t in thresholds {
             let r = await adaptiveRun(images: images, options: options, threshold: t)
             let retryPct = Double(r.retriedFiles) / Double(max(images.count, 1)) * 100
@@ -674,36 +673,36 @@ struct OCRBenchmark {
             print(
                 pad(String(format: "%.2f", t), 10) + pad(String(format: "%.0f", retryPct), 9)
                     + pad(String(format: "%.2f", r.wall), 12)
-                    + pad(String(format: "%.1f", r.stats["throughput_items_s"] as? Double ?? 0), 9)
-                    + pad(String(format: "%.0f", r.stats["p50_latency_ms"] as? Double ?? 0), 11)
-                    + pad(String(format: "%.0f", r.stats["p95_latency_ms"] as? Double ?? 0), 11)
+                    + pad(String(format: "%.1f", r.stats.throughputItemsS), 9)
+                    + pad(String(format: "%.0f", r.stats.p50LatencyMs), 11)
+                    + pad(String(format: "%.0f", r.stats.p95LatencyMs), 11)
                     + pad(String(format: "%.2f", cer), 9) + String(format: "%.2f", wer))
 
-            var run: [String: Any] = r.stats
-            run["threshold"] = t
-            run["retried_files"] = r.retriedFiles
-            run["retried_ratio"] = retryPct / 100
-            if let accuracy = r.accuracy { run["accuracy"] = accuracyJSON(accuracy) }
+            var run = r.stats
+            run.threshold = t
+            run.retriedFiles = r.retriedFiles
+            run.retriedRatio = retryPct / 100
+            run.accuracy = r.accuracy.map { accuracyJSON($0) }
             runs.append(run)
         }
 
         var baseline = baselineStats
-        if let accuracyBaseline { baseline["accuracy"] = accuracyJSON(accuracyBaseline) }
+        baseline.accuracy = accuracyBaseline.map { accuracyJSON($0) }
 
         if options.outputFormat == .json {
-            let output: [String: Any] = [
-                "schema_version": "1.0",
-                "corpus_version": options.corpusVersion ?? "",
-                "mode": "adaptive_sweep",
-                "environment": environmentInfo(),
-                "ocr": ocrInfo(
+            let output = AdaptiveSweepOutput(
+                schemaVersion: "1.0",
+                corpusVersion: options.corpusVersion ?? "",
+                mode: "adaptive_sweep",
+                environment: environmentInfo(),
+                ocr: ocrInfo(
                     level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang,
                     languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
-                "thresholds": thresholds,
-                "baseline_wall_seconds": baseWall,
-                "runs": runs,
-                "baseline_accurate": baseline,
-            ]
+                thresholds: thresholds,
+                baselineWallSeconds: baseWall,
+                runs: runs,
+                baselineAccurate: baseline
+            )
             emitJSON(output, path: options.jsonPath)
         }
     }
@@ -720,44 +719,40 @@ struct OCRBenchmark {
     /// retry uses the macOS 26 documents engine when available, unless
     /// `--legacy-engine` forces the legacy request. Adaptive is therefore
     /// "legacy fast → document-intelligence accurate", not "fast → accurate".
-    private static func adaptiveEngineInfo(legacyEngine: Bool) -> [String: Any] {
-        let fast: [String: Any] = [
-            "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
-        ]
-        let accurate: [String: Any]
+    private static func adaptiveEngineInfo(legacyEngine: Bool) -> AdaptiveEngines {
+        let fast = EngineProbeInfo(
+            api: "RecognizeTextRequest", revision: OCRService.visionRevisionLabel())
+        let accurate: EngineProbeInfo
         if legacyEngine {
-            accurate = [
-                "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
-            ]
+            accurate = EngineProbeInfo(
+                api: "RecognizeTextRequest", revision: OCRService.visionRevisionLabel())
         } else if #available(macOS 26.0, *) {
-            accurate = [
-                "api": "RecognizeDocumentsRequest", "revision": OCRService.documentsRevisionLabel(),
-            ]
+            accurate = EngineProbeInfo(
+                api: "RecognizeDocumentsRequest", revision: OCRService.documentsRevisionLabel())
         } else {
-            accurate = [
-                "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
-            ]
+            accurate = EngineProbeInfo(
+                api: "RecognizeTextRequest", revision: OCRService.visionRevisionLabel())
         }
-        return ["fast": fast, "accurate": accurate]
+        return AdaptiveEngines(fast: fast, accurate: accurate)
     }
 
-    private static func runStats(_ items: [OCRItem], wall: TimeInterval) -> [String: Any] {
+    private static func runStats(_ items: [OCRItem], wall: TimeInterval) -> RunStatsBlock {
         let successful = items.filter { $0.error == nil && !$0.text.isEmpty }.count
         let failed = items.filter { $0.error != nil }.count
         let empty = items.filter { $0.error == nil && $0.text.isEmpty }.count
         let (p50, p95, p99) = percentiles(items.map(\.duration))
         let throughput = wall > 0 ? Double(items.count) / wall : 0
-        return [
-            "items": items.count,
-            "successful": successful,
-            "failed": failed,
-            "empty": empty,
-            "wall_clock_seconds": wall,
-            "throughput_items_s": throughput,
-            "p50_latency_ms": p50 * 1000,
-            "p95_latency_ms": p95 * 1000,
-            "p99_latency_ms": p99 * 1000,
-        ]
+        return RunStatsBlock(
+            items: items.count,
+            successful: successful,
+            failed: failed,
+            empty: empty,
+            wallClockSeconds: wall,
+            throughputItemsS: throughput,
+            p50LatencyMs: p50 * 1000,
+            p95LatencyMs: p95 * 1000,
+            p99LatencyMs: p99 * 1000
+        )
     }
 
     // MARK: - Resolution sweep
@@ -773,7 +768,7 @@ struct OCRBenchmark {
                 + pad("p95(ms)", 11) + pad("CER(%)", 10) + "WER(%)")
         print(String(repeating: "─", count: 60))
 
-        var runs: [[String: Any]] = []
+        var runs: [ResizeRun] = []
         for size in sizes {
             var config = OCRConfiguration.default
             applyCommonConfig(&config, options: options)
@@ -803,31 +798,31 @@ struct OCRBenchmark {
                     + pad(String(format: "%.0f", p95 * 1000), 11)
                     + pad(String(format: "%.2f", cerPct), 10) + String(format: "%.2f", werPct))
 
-            var run: [String: Any] = [
-                "max_pixel_side": size,
-                "wall_clock_seconds": wall,
-                "throughput_img_s": throughput,
-                "p50_latency_ms": p50 * 1000,
-                "p95_latency_ms": p95 * 1000,
-                "items": results.count,
-            ]
-            if let accuracy { run["accuracy"] = accuracyJSON(accuracy) }
-            runs.append(run)
+            runs.append(
+                ResizeRun(
+                    maxPixelSide: size,
+                    wallClockSeconds: wall,
+                    throughputImgS: throughput,
+                    p50LatencyMs: p50 * 1000,
+                    p95LatencyMs: p95 * 1000,
+                    items: results.count,
+                    accuracy: accuracy.map { accuracyJSON($0) }
+                ))
         }
 
         if options.outputFormat == .json {
-            let output: [String: Any] = [
-                "schema_version": "1.0",
-                "corpus_version": options.corpusVersion ?? "",
-                "mode": "resize_sweep",
-                "environment": environmentInfo(),
-                "ocr": ocrInfo(
+            let output = ResizeSweepOutput(
+                schemaVersion: "1.0",
+                corpusVersion: options.corpusVersion ?? "",
+                mode: "resize_sweep",
+                environment: environmentInfo(),
+                ocr: ocrInfo(
                     level: "accurate", concurrency: options.concurrency ?? 4,
                     autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"],
                     legacyEngine: options.legacyEngine),
-                "sizes": sizes,
-                "runs": runs,
-            ]
+                sizes: sizes,
+                runs: runs
+            )
             emitJSON(output, path: options.jsonPath)
         }
     }

@@ -14,30 +14,30 @@ extension OCRBenchmark {
         return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
     }
 
-    static func environmentInfo() -> [String: Any] {
+    static func environmentInfo() -> BenchmarkEnvironment {
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        return [
-            "os": "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
-            "device_model": sysctlString("hw.model") ?? "unknown",
-            "soc": sysctlString("machdep.cpu.brand_string") ?? "unknown",
-            "memory_gb": Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0,
-        ]
+        return BenchmarkEnvironment(
+            os: "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            deviceModel: sysctlString("hw.model") ?? "unknown",
+            soc: sysctlString("machdep.cpu.brand_string") ?? "unknown",
+            memoryGB: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
+        )
     }
 
     static func ocrInfo(
         level: String, concurrency: Int, autoLang: Bool, languages: [String] = ["en-US"],
         legacyEngine: Bool = false
-    ) -> [String: Any] {
-        return [
-            "recognition_level": level,
-            "recognition_languages": languages,
-            "language_correction": true,
-            "automatically_detects_language": autoLang,
-            "concurrency": concurrencyInfo(requested: concurrency),
-            "force_legacy_engine": legacyEngine,
-            "engine_api": visionEngineAPI(level: level, legacyEngine: legacyEngine),
-            "engine_revision": visionEngineRevision(level: level, legacyEngine: legacyEngine),
-        ]
+    ) -> BenchmarkOCRInfo {
+        BenchmarkOCRInfo(
+            recognitionLevel: level,
+            recognitionLanguages: languages,
+            languageCorrection: true,
+            automaticallyDetectsLanguage: autoLang,
+            concurrency: concurrencyInfo(requested: concurrency),
+            forceLegacyEngine: legacyEngine,
+            engineAPI: visionEngineAPI(level: level, legacyEngine: legacyEngine),
+            engineRevision: visionEngineRevision(level: level, legacyEngine: legacyEngine)
+        )
     }
 
     /// Which Vision request type is used for a given recognition level. The
@@ -77,16 +77,15 @@ extension OCRBenchmark {
     /// Report requested vs effective concurrency so published sweep graphs are
     /// unambiguous about how many requests actually ran concurrently.
 
-    static func concurrencyInfo(requested: Int) -> [String: Any] {
+    static func concurrencyInfo(requested: Int) -> BenchmarkConcurrency {
         let policy = ConcurrencyPolicy.benchmark(maxConcurrent: 16)
-        let effective = OCRService.clampedConcurrency(requested, policy: policy)
-        return [
-            "requested_concurrency": requested,
-            "effective_concurrency": effective,
-            "safety_ceiling": policy.ceiling,
-            "policy": "benchmark",
-            "benchmark_mode": true,
-            "global_vision_budget": OCRService.visionConcurrencyLimit(),
-        ]
+        return BenchmarkConcurrency(
+            requestedConcurrency: requested,
+            effectiveConcurrency: OCRService.clampedConcurrency(requested, policy: policy),
+            safetyCeiling: policy.ceiling,
+            policy: "benchmark",
+            benchmarkMode: true,
+            globalVisionBudget: OCRService.visionConcurrencyLimit()
+        )
     }
 }

@@ -46,40 +46,39 @@ extension OCRBenchmark {
             summary.strictWerDistSum += sw.dist
             summary.strictWerRefSum += sw.refCount
             summary.strictExactSum += strictExact
-            summary.perFile.append([
-                "filename": r.filename, "cer": c.rate, "wer": w.rate, "exact": exact == 1.0,
-                "cer_strict": sc.rate, "wer_strict": sw.rate, "exact_strict": strictExact == 1.0,
-            ])
+            summary.perFile.append(
+                AccuracyPerFile(
+                    filename: r.filename, cer: c.rate, wer: w.rate, exact: exact == 1.0,
+                    cerStrict: sc.rate, werStrict: sw.rate, exactStrict: strictExact == 1.0
+                ))
         }
         return summary
     }
 
-    static func accuracyJSON(_ a: AccuracySummary) -> [String: Any] {
+    static func accuracyJSON(_ a: AccuracySummary) -> BenchmarkAccuracy {
         guard a.compared > 0 else {
-            return [
-                "compared": 0, "cer_macro": 0, "cer_micro": 0, "wer_macro": 0, "wer_micro": 0,
-                "exact_match": 0,
-                "cer_macro_strict": 0, "cer_micro_strict": 0, "wer_macro_strict": 0,
-                "wer_micro_strict": 0, "exact_match_strict": 0,
-                "per_file": [],
-            ]
+            return BenchmarkAccuracy(
+                compared: 0, cerMacro: 0, cerMicro: 0, werMacro: 0, werMicro: 0,
+                exactMatch: 0, cerMacroStrict: 0, cerMicroStrict: 0, werMacroStrict: 0,
+                werMicroStrict: 0, exactMatchStrict: 0, perFile: []
+            )
         }
-        return [
-            "compared": a.compared,
-            "cer_macro": a.cerSum / Double(a.compared),
-            "cer_micro": a.cerRefSum > 0 ? Double(a.cerDistSum) / Double(a.cerRefSum) : 0,
-            "wer_macro": a.werSum / Double(a.compared),
-            "wer_micro": a.werRefSum > 0 ? Double(a.werDistSum) / Double(a.werRefSum) : 0,
-            "exact_match": a.exactSum / Double(a.compared),
-            "cer_macro_strict": a.strictCerSum / Double(a.compared),
-            "cer_micro_strict": a.strictCerRefSum > 0
+        return BenchmarkAccuracy(
+            compared: a.compared,
+            cerMacro: a.cerSum / Double(a.compared),
+            cerMicro: a.cerRefSum > 0 ? Double(a.cerDistSum) / Double(a.cerRefSum) : 0,
+            werMacro: a.werSum / Double(a.compared),
+            werMicro: a.werRefSum > 0 ? Double(a.werDistSum) / Double(a.werRefSum) : 0,
+            exactMatch: a.exactSum / Double(a.compared),
+            cerMacroStrict: a.strictCerSum / Double(a.compared),
+            cerMicroStrict: a.strictCerRefSum > 0
                 ? Double(a.strictCerDistSum) / Double(a.strictCerRefSum) : 0,
-            "wer_macro_strict": a.strictWerSum / Double(a.compared),
-            "wer_micro_strict": a.strictWerRefSum > 0
+            werMacroStrict: a.strictWerSum / Double(a.compared),
+            werMicroStrict: a.strictWerRefSum > 0
                 ? Double(a.strictWerDistSum) / Double(a.strictWerRefSum) : 0,
-            "exact_match_strict": a.strictExactSum / Double(a.compared),
-            "per_file": a.perFile,
-        ]
+            exactMatchStrict: a.strictExactSum / Double(a.compared),
+            perFile: a.perFile
+        )
     }
 
     static func baseName(_ filename: String) -> String { OCRService.baseName(filename) }

@@ -68,56 +68,56 @@ extension OCRBenchmark {
         totalElapsed: TimeInterval, totalDuration: TimeInterval, avgDuration: TimeInterval,
         imagesPerSecond: Double, totalImages: Int, successful: Int, failed: Int, empty: Int,
         p50: Double, p95: Double, p99: Double, accuracy: AccuracySummary?
-    ) -> [String: Any] {
+    ) -> SingleRunOutput {
         let loadMs = results.compactMap(\.loadMs)
         let visionMs = results.compactMap(\.visionMs)
         let queueWaitMs = results.compactMap(\.queueWaitMs)
         let avg = { (a: [Double]) in a.isEmpty ? 0 : a.reduce(0, +) / Double(a.count) }
-        let summary: [String: Any] = [
-            "total_images": totalImages,
-            "successful": successful,
-            "empty": empty,
-            "failed": failed,
-            "wall_clock_seconds": totalElapsed,
-            "sum_duration_seconds": totalDuration,
-            "avg_duration_seconds": avgDuration,
-            "images_per_second": imagesPerSecond,
-            "p50_latency_ms": p50 * 1000,
-            "p95_latency_ms": p95 * 1000,
-            "p99_latency_ms": p99 * 1000,
-            "avg_load_ms": avg(loadMs),
-            "avg_vision_ms": avg(visionMs),
-            "avg_queue_wait_ms": avg(queueWaitMs),
-        ]
+        let summary = SingleSummary(
+            totalImages: totalImages,
+            successful: successful,
+            empty: empty,
+            failed: failed,
+            wallClockSeconds: totalElapsed,
+            sumDurationSeconds: totalDuration,
+            avgDurationSeconds: avgDuration,
+            imagesPerSecond: imagesPerSecond,
+            p50LatencyMs: p50 * 1000,
+            p95LatencyMs: p95 * 1000,
+            p99LatencyMs: p99 * 1000,
+            avgLoadMs: avg(loadMs),
+            avgVisionMs: avg(visionMs),
+            avgQueueWaitMs: avg(queueWaitMs)
+        )
 
-        var output: [String: Any] = [
-            "schema_version": "1.0",
-            "corpus_version": options.corpusVersion ?? "",
-            "mode": "single",
-            "environment": environmentInfo(),
-            "ocr": ocrInfo(
+        return SingleRunOutput(
+            schemaVersion: "1.0",
+            corpusVersion: options.corpusVersion ?? "",
+            mode: "single",
+            environment: environmentInfo(),
+            ocr: ocrInfo(
                 level: levelLabel, concurrency: concurrency, autoLang: options.useAutoLang,
                 languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
-            "summary": summary,
-            "results": results.map { r in
-                [
-                    "filename": r.filename,
-                    "text": r.text,
-                    "error": r.error as Any? ?? NSNull(),
-                    "duration_seconds": r.duration,
-                    "load_ms": r.loadMs ?? NSNull(),
-                    "vision_ms": r.visionMs ?? NSNull(),
-                ]
+            summary: summary,
+            results: results.map { r in
+                SingleResultEntry(
+                    filename: r.filename,
+                    text: r.text,
+                    error: r.error,
+                    durationSeconds: r.duration,
+                    loadMs: r.loadMs,
+                    visionMs: r.visionMs
+                )
             },
-        ]
-        if let accuracy { output["accuracy"] = accuracyJSON(accuracy) }
-        return output
+            accuracy: accuracy.map { accuracyJSON($0) }
+        )
     }
 
-    static func emitJSON(_ object: [String: Any], path: String?) {
+    static func emitJSON<T: Encodable>(_ object: T, path: String?) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard
-            let data = try? JSONSerialization.data(
-                withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+            let data = try? encoder.encode(object),
             let string = String(data: data, encoding: .utf8)
         else {
             print("{}")
