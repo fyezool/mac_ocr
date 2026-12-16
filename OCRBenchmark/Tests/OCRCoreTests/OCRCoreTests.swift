@@ -233,4 +233,66 @@ final class OCRCoreTests: XCTestCase {
         let bounds = CGRect(x: 0, y: 0, width: 1000, height: 1000)
         XCTAssertEqual(OCRService.renderScale(for: bounds, maxPixelSide: 512), 0.512, accuracy: 1e-6)
     }
+
+    // MARK: - Progress + adaptive cascade (GUI hooks)
+
+    private func writeTempPNG(text: String) throws -> String {
+        let w = 400, h = 120
+        let style = NSMutableParagraphStyle()
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 28),
+            .foregroundColor: NSColor.black,
+            .paragraphStyle: style,
+        ]
+        let nsImage = NSImage(size: NSSize(width: w, height: h))
+        nsImage.lockFocus()
+        NSColor.white.drawSwatch(in: NSRect(x: 0, y: 0, width: w, height: h))
+        (text as NSString).draw(in: NSRect(x: 10, y: 40, width: w - 20, height: 40),
+                                 withAttributes: attrs)
+        nsImage.unlockFocus()
+        guard let tiff = nsImage.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let data = rep.representation(using: .png, properties: [:])
+        else { throw NSError(domain: "test", code: 2) }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ocr-progress-\(UUID().uuidString).png")
+        try data.write(to: url)
+        return url.path
+    }
+
+    func testRecognizeReportsProgressToTotal() async throws {
+        let p1 = try writeTempPNG(text: "Hello progress")
+        let p2 = try writeTempPNG(text: "Second file")
+        defer {
+            try? FileManager.default.removeItem(atPath: p1)
+            try? FileManager.default.removeItem(atPath: p2)
+        }
+
+        final class Box: @unchecked Sendable {
+            var seen: [(Int, Int)] = []
+            let lock = NSLock()
+        }
+        let box = Box()
+        let items = await OCRService.recognizeText(paths: [p1, p2]) { done, total in
+            box.lock.lock(); box.seen.append((done, total)); box.lock.unlock()
+        }
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(box.seen.last?.0, 2)
+        XCTAssertEqual(box.seen.last?.1, 2)
+        XCTAssertEqual(box.seen.map(\.0), Array(1...2))
+    }
+
+    func testAdaptiveReturnsItemsInOrderIncludingMissingFile() async throws {
+        let p1 = try writeTempPNG(text: "Adaptive hello")
+        defer { try? FileManager.default.removeItem(atPath: p1) }
+
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ocr-missing-\(UUID().uuidString).png").path
+
+        let items = await OCRService.recognizeTextAdaptive(paths: [p1, missing])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0].filename, (p1 as NSString).lastPathComponent)
+        XCTAssertFalse(items[0].text.isEmpty)
+        XCTAssertNotNil(items[1].error)
+    }
 }

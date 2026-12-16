@@ -4,16 +4,30 @@ import SwiftUI
 
 struct HistoryTabView: View {
     @EnvironmentObject private var app: OCRViewModel
+    @State private var expandedID: UUID?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("History", systemImage: "clock.arrow.circlepath")
-                    .font(.title2.bold())
+                HStack {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                        .font(.title2.bold())
+                    Spacer()
+                    if !app.history.isEmpty {
+                        Button("Clear History", role: .destructive) {
+                            app.clearHistory()
+                            expandedID = nil
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
 
                 if app.history.isEmpty {
                     emptyState
                 } else {
+                    Text("Past OCR sessions are saved on this Mac (last 30). Expand a session to view or copy its text.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     historyList
                 }
             }
@@ -45,7 +59,15 @@ struct HistoryTabView: View {
     private var historyList: some View {
         LazyVStack(spacing: 8) {
             ForEach(app.history.reversed()) { entry in
-                HistoryRow(entry: entry)
+                HistoryRow(
+                    entry: entry,
+                    isExpanded: expandedID == entry.id,
+                    onToggle: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            expandedID = expandedID == entry.id ? nil : entry.id
+                        }
+                    }
+                )
             }
         }
     }
@@ -55,35 +77,89 @@ struct HistoryTabView: View {
 
 private struct HistoryRow: View {
     let entry: HistoryEntry
+    let isExpanded: Bool
+    let onToggle: () -> Void
+    @State private var expandedItemIndex: Int?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "doc.text.viewfinder")
-                .font(.title3)
-                .foregroundStyle(.tint)
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: onToggle) {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text.viewfinder")
+                        .font(.title3)
+                        .foregroundStyle(.tint)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(entry.fileCount) image(s)")
-                    .font(.subheadline.bold())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(entry.fileCount) image(s)")
+                            .font(.subheadline.bold())
 
-                HStack(spacing: 8) {
-                    Label(entry.date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                        HStack(spacing: 8) {
+                            Label(entry.date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Text("•")
+
+                            Text(String(format: "%.1fs", entry.totalDuration))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+
+                            if let mode = entry.mode {
+                                Text("•")
+                                Text(mode.capitalized)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Spacer()
+
+                    if entry.hasErrors {
+                        Text("⚠️")
+                            .font(.caption)
+                    }
+
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text("•")
-
-                    Text(String(format: "%.1fs", entry.totalDuration))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
             }
+            .buttonStyle(.plain)
 
-            Spacer()
-
-            if entry.hasErrors {
-                Text("⚠️")
-                    .font(.caption)
+            if isExpanded {
+                Divider()
+                ForEach(Array(entry.results.enumerated()), id: \.offset) { index, item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(item.filename)
+                                .font(.caption.bold())
+                                .lineLimit(1)
+                            Spacer()
+                            if let error = item.error, !error.isEmpty {
+                                Text("⚠️ \(error)")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            Button("Copy") {
+                                copyItemText(item)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                        }
+                        Text(item.text.isEmpty ? "(no text recognized)" : item.text)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(Color(nsColor: .textBackgroundColor))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(.separator, lineWidth: 1)
+                            )
+                    }
+                }
             }
         }
         .padding(12)
@@ -93,5 +169,10 @@ private struct HistoryRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(.separator, lineWidth: 1)
         )
+    }
+
+    private func copyItemText(_ item: OCRItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.text, forType: .string)
     }
 }

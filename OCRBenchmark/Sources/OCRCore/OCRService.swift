@@ -458,7 +458,8 @@ public enum OCRService {
     public static func recognizeText(
         paths: [String],
         fast: Bool = false,
-        config: OCRConfiguration = .default
+        config: OCRConfiguration = .default,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> [OCRItem] {
         var cfg = config
         if fast { cfg.recognitionLevel = .fast }
@@ -466,6 +467,7 @@ public enum OCRService {
 
         return await withTaskGroup(of: (Int, [OCRItem]).self) { group in
             var index = 0
+            var completedFiles = 0
             var slots = [[OCRItem]?](repeating: nil, count: paths.count)
 
             for i in 0..<maxConcurrent {
@@ -476,6 +478,8 @@ public enum OCRService {
 
             for await (idx, items) in group {
                 slots[idx] = items
+                completedFiles += 1
+                onProgress?(completedFiles, paths.count)
                 if index < paths.count {
                     let nextIdx = index
                     let c = cfg
@@ -490,13 +494,14 @@ public enum OCRService {
 
     /// Sequential version — processes one file at a time. Useful as a
     /// baseline for benchmarking the speedup from parallel processing.
-    public static func recognizeTextSequential(paths: [String], fast: Bool = false, config: OCRConfiguration = .default) async -> [OCRItem] {
+    public static func recognizeTextSequential(paths: [String], fast: Bool = false, config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRItem] {
         var cfg = config
         if fast { cfg.recognitionLevel = .fast }
         var results: [OCRItem] = []
         for (i, path) in paths.enumerated() {
             let (_, items) = await processPath(path, index: i, config: cfg)
             results.append(contentsOf: items)
+            onProgress?(i + 1, paths.count)
         }
         return results
     }
@@ -506,10 +511,11 @@ public enum OCRService {
     /// text observations. Unlike `recognizeText`, this always uses the
     /// `RecognizeTextRequest` path so per-observation confidence is available
     /// (the macOS 26 `RecognizeDocumentsRequest` path doesn't expose it).
-    public static func recognizeTextDetailed(paths: [String], config: OCRConfiguration = .default) async -> [OCRDetailedItem] {
+    public static func recognizeTextDetailed(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRDetailedItem] {
         let maxConcurrent = min(paths.count, Self.clampedConcurrency(config.maxConcurrency))
         return await withTaskGroup(of: (Int, [OCRDetailedItem]).self) { group in
             var index = 0
+            var completedFiles = 0
             var slots = [[OCRDetailedItem]?](repeating: nil, count: paths.count)
 
             for i in 0..<maxConcurrent {
@@ -520,6 +526,8 @@ public enum OCRService {
 
             for await (idx, items) in group {
                 slots[idx] = items
+                completedFiles += 1
+                onProgress?(completedFiles, paths.count)
                 if index < paths.count {
                     let nextIdx = index
                     let c = config
@@ -529,6 +537,63 @@ public enum OCRService {
             }
             return slots.compactMap { $0 }.flatMap { $0 }
         }
+    }
+
+    /// Adaptive cascade shared by the GUI, HTTP agent API, and benchmark:
+    /// a fast detailed probe, then an accurate retry for files whose
+    /// confidence stats trip `shouldRetry` (empty text, very low min/low-ratio,
+    /// or mean below `threshold`). Retry matching is by `sourcePath` +
+    /// filename, so a multi-page PDF retries as one unit. Returns plain
+    /// `OCRItem`s in the original path order.
+    public static func recognizeTextAdaptive(
+        paths: [String],
+        config: OCRConfiguration = .default,
+        threshold: Double = 0.75,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async -> [OCRItem] {
+        var fastConfig = config
+        fastConfig.recognitionLevel = .fast
+        fastConfig.enhanceSmallText = false
+
+        let fastItems = await recognizeTextDetailed(paths: paths, config: fastConfig, onProgress: onProgress)
+
+        var retryPaths = Set<String>()
+        for item in fastItems {
+            guard let source = item.sourcePath else { continue }
+            let decision = shouldRetry(
+                textIsEmpty: item.text.isEmpty,
+                meanConfidence: item.meanConfidence,
+                minConfidence: item.minConfidence,
+                lowConfidenceRatio: item.lowConfidenceRatio,
+                threshold: threshold
+            )
+            if decision.retry { retryPaths.insert(source) }
+        }
+
+        guard !retryPaths.isEmpty else {
+            return fastItems.map(Self.item(fromDetailed:))
+        }
+
+        let accurateItems = await recognizeTextDetailed(paths: Array(retryPaths), config: config)
+        var accurateByKey: [String: OCRDetailedItem] = [:]
+        for item in accurateItems {
+            accurateByKey["\(item.sourcePath ?? "")|\(item.filename)"] = item
+        }
+
+        return fastItems.map { fastItem in
+            let key = "\(fastItem.sourcePath ?? "")|\(fastItem.filename)"
+            return Self.item(fromDetailed: accurateByKey[key] ?? fastItem)
+        }
+    }
+
+    private static func item(fromDetailed detailed: OCRDetailedItem) -> OCRItem {
+        OCRItem(
+            filename: detailed.filename,
+            text: detailed.text,
+            error: detailed.error,
+            duration: detailed.duration,
+            sourcePath: detailed.sourcePath
+        )
     }
 
     private static func processPathDetailed(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, [OCRDetailedItem]) {
@@ -543,6 +608,9 @@ public enum OCRService {
     private static func processOneDetailed(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRDetailedItem) {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
+        if Task.isCancelled {
+            return (index, OCRDetailedItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, meanConfidence: nil, sourcePath: path))
+        }
 
         let imageData: Data
         do {
@@ -594,6 +662,9 @@ public enum OCRService {
     private static func processOne(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRItem) {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
+        if Task.isCancelled {
+            return (index, OCRItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, sourcePath: path))
+        }
 
         let loadStart = CFAbsoluteTimeGetCurrent()
         let imageData: Data
@@ -711,6 +782,7 @@ public enum OCRService {
         let pageLimit = min(doc.pageCount, Self.maxPDFPages)
 
         for pageIndex in 0..<pageLimit {
+            if Task.isCancelled { break }
             let pageStart = CFAbsoluteTimeGetCurrent()
             let pageName = "\(url.lastPathComponent) (page \(pageIndex + 1))"
 
@@ -751,6 +823,7 @@ public enum OCRService {
         let pageLimit = min(doc.pageCount, Self.maxPDFPages)
 
         for pageIndex in 0..<pageLimit {
+            if Task.isCancelled { break }
             let pageStart = CFAbsoluteTimeGetCurrent()
             let pageName = "\(url.lastPathComponent) (page \(pageIndex + 1))"
 
@@ -886,10 +959,11 @@ public enum OCRService {
 
     // MARK: - Structured recognition (agent API)
 
-    public static func recognizeTextStructured(paths: [String], config: OCRConfiguration = .default) async -> [OCRStructuredItem] {
+    public static func recognizeTextStructured(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRStructuredItem] {
         let maxConcurrent = min(paths.count, Self.clampedConcurrency(config.maxConcurrency))
         return await withTaskGroup(of: (Int, [OCRStructuredItem]).self) { group in
             var index = 0
+            var completedFiles = 0
             var slots = [[OCRStructuredItem]?](repeating: nil, count: paths.count)
             for i in 0..<maxConcurrent {
                 let c = config
@@ -898,6 +972,8 @@ public enum OCRService {
             index = maxConcurrent
             for await (idx, items) in group {
                 slots[idx] = items
+                completedFiles += 1
+                onProgress?(completedFiles, paths.count)
                 if index < paths.count {
                     let nextIdx = index
                     let c = config
@@ -921,6 +997,9 @@ public enum OCRService {
     private static func processOneStructured(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRStructuredItem) {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
+        if Task.isCancelled {
+            return (index, OCRStructuredItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, confidence: nil, blocks: []))
+        }
         let imageData: Data
         do {
             imageData = try autoreleasepool { try Data(contentsOf: url) }
@@ -977,6 +1056,7 @@ public enum OCRService {
         items.reserveCapacity(doc.pageCount)
         let pageLimit = min(doc.pageCount, Self.maxPDFPages)
         for pageIndex in 0..<pageLimit {
+            if Task.isCancelled { break }
             let pageStart = CFAbsoluteTimeGetCurrent()
             let pageName = "\(url.lastPathComponent) (page \(pageIndex + 1))"
             let pngData: Data
