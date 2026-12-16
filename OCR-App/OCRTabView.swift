@@ -1,5 +1,5 @@
-import SwiftUI
 import PDFKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - OCR Tab
@@ -17,16 +17,20 @@ struct OCRTabView: View {
         Binding(get: { app.settings.languagePreset }, set: { app.settings.languagePreset = $0 })
     }
     private var autoDetectBinding: Binding<Bool> {
-        Binding(get: { app.settings.automaticallyDetectsLanguage }, set: { app.settings.automaticallyDetectsLanguage = $0 })
+        Binding(
+            get: { app.settings.automaticallyDetectsLanguage },
+            set: { app.settings.automaticallyDetectsLanguage = $0 })
     }
     private var enhanceBinding: Binding<Bool> {
         Binding(get: { app.settings.enhanceSmallText }, set: { app.settings.enhanceSmallText = $0 })
     }
     private var thresholdBinding: Binding<Double> {
-        Binding(get: { app.settings.adaptiveThreshold }, set: { app.settings.adaptiveThreshold = $0 })
+        Binding(
+            get: { app.settings.adaptiveThreshold }, set: { app.settings.adaptiveThreshold = $0 })
     }
     private var customWordsBinding: Binding<String> {
-        Binding(get: { app.settings.customWordsString }, set: { app.settings.customWordsString = $0 })
+        Binding(
+            get: { app.settings.customWordsString }, set: { app.settings.customWordsString = $0 })
     }
     private var selectedResultBinding: Binding<Int> {
         Binding(get: { app.selectedResultIndex }, set: { app.selectedResultIndex = $0 })
@@ -66,7 +70,9 @@ struct OCRTabView: View {
         .onChange(of: app.settings) { _, _ in
             app.persistSettings()
         }
-        .onDrop(of: [.fileURL, .url, UTType("public.file-url") ?? .fileURL], isTargeted: $isHovering) { providers in
+        .onDrop(
+            of: [.fileURL, .url, UTType("public.file-url") ?? .fileURL], isTargeted: $isHovering
+        ) { providers in
             handleDrop(providers: providers)
             return true
         }
@@ -89,9 +95,11 @@ struct OCRTabView: View {
             HStack(spacing: 4) {
                 Image(systemName: "clock")
                     .foregroundStyle(.secondary)
-                Text("⏱ \(String(format: "%.1f", app.elapsed))s  •  \(app.progressDone)/\(app.progressTotal) files")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "⏱ \(String(format: "%.1f", app.elapsed))s  •  \(app.progressDone)/\(app.progressTotal) files"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
 
                 Spacer()
 
@@ -350,7 +358,9 @@ struct OCRTabView: View {
                 Toggle("Enhance small text", isOn: enhanceBinding)
                     .toggleStyle(.checkbox)
                     .font(.subheadline)
-                    .help("Re-OCR small-text regions upscaled (structured pipeline; Accurate/Fast modes)")
+                    .help(
+                        "Re-OCR small-text regions upscaled (structured pipeline; Accurate/Fast modes)"
+                    )
                     .disabled(app.settings.mode == .adaptive)
             }
 
@@ -363,15 +373,19 @@ struct OCRTabView: View {
                         .font(.caption.monospaced())
                         .frame(width: 36, alignment: .leading)
                 }
-                .help("Files whose fast-probe mean confidence falls below this are retried accurately")
+                .help(
+                    "Files whose fast-probe mean confidence falls below this are retried accurately"
+                )
             }
 
             HStack(spacing: 8) {
                 Text("Custom words:")
                     .font(.subheadline)
-                TextField("comma-separated vocabulary, e.g. Sdn Bhd, SST, RM", text: customWordsBinding)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.callout)
+                TextField(
+                    "comma-separated vocabulary, e.g. Sdn Bhd, SST, RM", text: customWordsBinding
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.callout)
             }
         }
     }
@@ -385,7 +399,9 @@ struct OCRTabView: View {
     }
 
     private static func fileSizeText(for url: URL) -> String {
-        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return "" }
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else {
+            return ""
+        }
         return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
     }
 
@@ -507,7 +523,9 @@ private struct ResultPreview: View {
             let pageIndex = max((OCRService.pageNumber(from: item.filename) ?? 1) - 1, 0)
             guard pageIndex < doc.pageCount, let page = doc.page(at: pageIndex) else { return nil }
             let thumb = page.thumbnail(of: NSSize(width: 440, height: 320), for: .mediaBox)
-            guard let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            guard let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                return nil
+            }
             return NSImage(cgImage: cg, size: thumb.size)
         }
         return NSImage(contentsOf: url)

@@ -81,7 +81,9 @@ struct OCRSettings: Codable, Equatable {
 
     func makeConfiguration() -> OCRConfiguration {
         var config = OCRConfiguration.default
-        config.recognitionLanguages = languagePreset.identifiers.map { Locale.Language(identifier: $0) }
+        config.recognitionLanguages = languagePreset.identifiers.map {
+            Locale.Language(identifier: $0)
+        }
         config.automaticallyDetectsLanguage = automaticallyDetectsLanguage
         config.enhanceSmallText = enhanceSmallText
         config.customWords = customWords
@@ -107,17 +109,21 @@ enum ExportFormat: String, CaseIterable {
         case .txt:
             return results.map { "--- \($0.filename) ---\n\($0.text)" }.joined(separator: "\n\n")
         case .markdown:
-            return results.map { "## \($0.filename)\n\n\($0.text.isEmpty ? "_(no text recognized)_" : $0.text)" }
-                .joined(separator: "\n\n")
+            return results.map {
+                "## \($0.filename)\n\n\($0.text.isEmpty ? "_(no text recognized)_" : $0.text)"
+            }
+            .joined(separator: "\n\n")
         case .json:
             // Strip sourcePath: exports shouldn't leak absolute local paths.
             let stripped = results.map {
-                OCRItem(filename: $0.filename, text: $0.text, error: $0.error, duration: $0.duration)
+                OCRItem(
+                    filename: $0.filename, text: $0.text, error: $0.error, duration: $0.duration)
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             guard let data = try? encoder.encode(stripped),
-                  let text = String(data: data, encoding: .utf8) else { return "[]" }
+                let text = String(data: data, encoding: .utf8)
+            else { return "[]" }
             return text
         }
     }
@@ -158,7 +164,9 @@ final class OCRViewModel {
     }
 
     var selectedResult: OCRItem? {
-        guard let r = results, selectedResultIndex >= 0, selectedResultIndex < r.count else { return nil }
+        guard let r = results, selectedResultIndex >= 0, selectedResultIndex < r.count else {
+            return nil
+        }
         return r[selectedResultIndex]
     }
 
@@ -168,11 +176,13 @@ final class OCRViewModel {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
-           let decoded = try? JSONDecoder().decode(OCRSettings.self, from: data) {
+            let decoded = try? JSONDecoder().decode(OCRSettings.self, from: data)
+        {
             settings = decoded
         }
         if let data = UserDefaults.standard.data(forKey: Self.historyKey),
-           let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
+            let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data)
+        {
             history = decoded
         }
     }
@@ -259,7 +269,9 @@ final class OCRViewModel {
     }
 
     private nonisolated static func isUnderIngestLimit(_ url: URL) -> Bool {
-        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return true }
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else {
+            return true
+        }
         return Int64(size) <= OCRService.maxIngestBytes
     }
 
@@ -292,7 +304,9 @@ final class OCRViewModel {
         ocrTask?.cancel()
     }
 
-    private func executeOCR(paths: [String], settings: OCRSettings, generation gen: Int) async -> [OCRItem] {
+    private func executeOCR(paths: [String], settings: OCRSettings, generation gen: Int) async
+        -> [OCRItem]
+    {
         var config = settings.makeConfiguration()
         let onProgress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
             Task { @MainActor [weak self] in
@@ -309,10 +323,13 @@ final class OCRViewModel {
                 let structured = await OCRService.recognizeTextStructured(
                     paths: paths, config: config, onProgress: onProgress)
                 return structured.map {
-                    OCRItem(filename: $0.filename, text: $0.text, error: $0.error, duration: $0.duration)
+                    OCRItem(
+                        filename: $0.filename, text: $0.text, error: $0.error, duration: $0.duration
+                    )
                 }
             }
-            return await OCRService.recognizeText(paths: paths, config: config, onProgress: onProgress)
+            return await OCRService.recognizeText(
+                paths: paths, config: config, onProgress: onProgress)
         case .adaptive:
             config.recognitionLevel = .accurate
             return await OCRService.recognizeTextAdaptive(
@@ -393,7 +410,8 @@ final class OCRViewModel {
         let text = format.render(results: r)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format == .txt || format == .markdown ? .plainText : .json]
-        panel.nameFieldStringValue = "ocr_results_\(Int(Date().timeIntervalSince1970)).\(format.rawValue)"
+        panel.nameFieldStringValue =
+            "ocr_results_\(Int(Date().timeIntervalSince1970)).\(format.rawValue)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }

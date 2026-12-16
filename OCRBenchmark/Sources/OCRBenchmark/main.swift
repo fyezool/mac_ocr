@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 import OCRCore
 
 // MARK: - Benchmark Runner
@@ -60,7 +60,10 @@ struct OCRBenchmark {
         // conservative app default (4) to the benchmark ceiling (16).
         OCRService.setVisionConcurrencyLimit(ConcurrencyPolicy.benchmark(maxConcurrent: 16).ceiling)
         let opts = parseOptions()
-        if opts.help { printUsage(); exit(0) }
+        if opts.help {
+            printUsage()
+            exit(0)
+        }
 
         if opts.sweep && opts.concurrency != nil {
             print("❌ --sweep and --concurrency are mutually exclusive.")
@@ -83,35 +86,50 @@ struct OCRBenchmark {
             exit(1)
         }
         if opts.adaptive && opts.useFast {
-            print("❌ --adaptive cannot be combined with --fast (adaptive already uses fast as its cheap pass).")
+            print(
+                "❌ --adaptive cannot be combined with --fast (adaptive already uses fast as its cheap pass)."
+            )
             exit(1)
         }
         if opts.resizeSweep && (opts.sweep || opts.adaptive || opts.useSequential) {
             print("❌ --resize-sweep cannot be combined with --sweep/--adaptive/--sequential.")
             exit(1)
         }
-        if opts.adaptiveSweep && (opts.adaptive || opts.sweep || opts.resizeSweep || opts.useSequential) {
-            print("❌ --adaptive-sweep cannot be combined with --adaptive/--sweep/--resize-sweep/--sequential.")
+        if opts.adaptiveSweep
+            && (opts.adaptive || opts.sweep || opts.resizeSweep || opts.useSequential)
+        {
+            print(
+                "❌ --adaptive-sweep cannot be combined with --adaptive/--sweep/--resize-sweep/--sequential."
+            )
             exit(1)
         }
         if opts.resizeSweep && opts.resizeTo != nil {
             print("❌ --resize-sweep and --resize-to are mutually exclusive.")
             exit(1)
         }
-        if (opts.warmup > 0 || opts.runs > 1) && (opts.sweep || opts.adaptive || opts.adaptiveSweep || opts.resizeSweep) {
+        if (opts.warmup > 0 || opts.runs > 1)
+            && (opts.sweep || opts.adaptive || opts.adaptiveSweep || opts.resizeSweep)
+        {
             print("❌ --warmup/--runs apply to single-run mode only.")
             exit(1)
         }
         // The production-safe Vision budget is 4 (see VisionGate). Sweeping
         // beyond it is a research experiment, not a production setting.
         if let c = opts.concurrency, c > 4, !opts.useSequential {
-            print("⚠️  --concurrency \(c) exceeds the production-safe budget (4); this is experimental and may destabilize the process.")
+            print(
+                "⚠️  --concurrency \(c) exceeds the production-safe budget (4); this is experimental and may destabilize the process."
+            )
         }
-        guard !opts.folder.isEmpty else { printUsage(); exit(1) }
+        guard !opts.folder.isEmpty else {
+            printUsage()
+            exit(1)
+        }
 
         let folderURL = URL(fileURLWithPath: (opts.folder as NSString).expandingTildeInPath)
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue else {
+        guard FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir),
+            isDir.boolValue
+        else {
             print("❌ Error: '\(opts.folder)' is not a valid directory.")
             exit(1)
         }
@@ -119,7 +137,10 @@ struct OCRBenchmark {
         print("📁 Scanning \"\(folderURL.path)\" for images…", terminator: " ")
         let images = OCRService.collectImages(from: folderURL)
         print("found \(images.count) image(s).")
-        guard !images.isEmpty else { print("No images found. Exiting."); exit(0) }
+        guard !images.isEmpty else {
+            print("No images found. Exiting.")
+            exit(0)
+        }
 
         let levelLabel = opts.useFast ? "fast" : "accurate"
         if opts.resizeSweep {
@@ -150,9 +171,12 @@ struct OCRBenchmark {
     /// Returns OCR paths for the given images, optionally downscaling to
     /// `maxPixelSide` (0/absent = native). Resized files keep the original
     /// basename so `--references` still matches. Caller must run `cleanup()`.
-    private static func preparePaths(images: [URL], maxPixelSide: Int?) -> (paths: [String], cleanup: () -> Void) {
+    private static func preparePaths(images: [URL], maxPixelSide: Int?) -> (
+        paths: [String], cleanup: () -> Void
+    ) {
         guard let maxPixelSide else { return (images.map(\.path), {}) }
-        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("ocr_resize_\(UUID().uuidString)")
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "ocr_resize_\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         var paths: [String] = []
         for img in images {
@@ -160,7 +184,9 @@ struct OCRBenchmark {
                 paths.append(img.path)
                 continue
             }
-            guard let data = OCRService.resizedImageData(at: img, maxPixelSide: maxPixelSide) else { continue }
+            guard let data = OCRService.resizedImageData(at: img, maxPixelSide: maxPixelSide) else {
+                continue
+            }
             let name = (img.lastPathComponent as NSString).deletingPathExtension + ".png"
             let out = tmpDir.appendingPathComponent(name)
             if (try? data.write(to: out)) != nil { paths.append(out.path) }
@@ -185,9 +211,11 @@ struct OCRBenchmark {
         }
     }
 
-    private static func runSinglePass(images: [URL], options: RunOptions) async -> (results: [OCRItem], wall: TimeInterval) {
+    private static func runSinglePass(images: [URL], options: RunOptions) async -> (
+        results: [OCRItem], wall: TimeInterval
+    ) {
         var images = images
-        if options.shuffle { images.shuffle() }   // randomize input order per pass
+        if options.shuffle { images.shuffle() }  // randomize input order per pass
         let (paths, cleanup) = preparePaths(images: images, maxPixelSide: options.resizeTo)
         defer { cleanup() }
         let startTotal = CFAbsoluteTimeGetCurrent()
@@ -203,9 +231,14 @@ struct OCRBenchmark {
         return (results, CFAbsoluteTimeGetCurrent() - startTotal)
     }
 
-    private static func runSingleOnce(images: [URL], options: RunOptions, levelLabel: String) async {
+    private static func runSingleOnce(images: [URL], options: RunOptions, levelLabel: String) async
+    {
         let concurrency = options.concurrency ?? (options.useSequential ? 1 : 4)
-        let modeLabel = options.useFast ? "fast + parallel" : (options.useSequential ? "accurate + sequential" : "accurate + parallel (\(concurrency))")
+        let modeLabel =
+            options.useFast
+            ? "fast + parallel"
+            : (options.useSequential
+                ? "accurate + sequential" : "accurate + parallel (\(concurrency))")
         print("🔍 Running OCR on \(images.count) image(s) (\(modeLabel))…")
         print(String(repeating: "─", count: 60))
 
@@ -218,27 +251,34 @@ struct OCRBenchmark {
         let avgDuration = totalDuration / Double(max(results.count, 1))
         let imagesPerSecond = totalElapsed > 0 ? Double(results.count) / totalElapsed : 0
         let (p50, p95, p99) = percentiles(results.map(\.duration))
-        let accuracy = options.referencesDir.map { computeAccuracy(results: results, referencesDir: $0) }
+        let accuracy = options.referencesDir.map {
+            computeAccuracy(results: results, referencesDir: $0)
+        }
 
         switch options.outputFormat {
         case .table:
-            printSingleTable(results: results, totalElapsed: totalElapsed, totalDuration: totalDuration,
-                             avgDuration: avgDuration, imagesPerSecond: imagesPerSecond,
-                             successful: successful, failed: failed, empty: empty,
-                             p50: p50, p95: p95, p99: p99, accuracy: accuracy, concurrency: concurrency)
+            printSingleTable(
+                results: results, totalElapsed: totalElapsed, totalDuration: totalDuration,
+                avgDuration: avgDuration, imagesPerSecond: imagesPerSecond,
+                successful: successful, failed: failed, empty: empty,
+                p50: p50, p95: p95, p99: p99, accuracy: accuracy, concurrency: concurrency)
         case .json:
-            let json = buildSingleJSON(results: results, options: options, levelLabel: levelLabel, concurrency: concurrency,
-                                       totalElapsed: totalElapsed, totalDuration: totalDuration, avgDuration: avgDuration,
-                                       imagesPerSecond: imagesPerSecond, totalImages: images.count,
-                                       successful: successful, failed: failed, empty: empty,
-                                       p50: p50, p95: p95, p99: p99, accuracy: accuracy)
+            let json = buildSingleJSON(
+                results: results, options: options, levelLabel: levelLabel,
+                concurrency: concurrency,
+                totalElapsed: totalElapsed, totalDuration: totalDuration, avgDuration: avgDuration,
+                imagesPerSecond: imagesPerSecond, totalImages: images.count,
+                successful: successful, failed: failed, empty: empty,
+                p50: p50, p95: p95, p99: p99, accuracy: accuracy)
             emitJSON(json, path: options.jsonPath)
         }
     }
 
     /// Repeated runs with median/min/max/stddev to separate real signal from
     /// thermal or scheduling noise.
-    private static func runSingleRepeated(images: [URL], options: RunOptions, levelLabel: String) async {
+    private static func runSingleRepeated(images: [URL], options: RunOptions, levelLabel: String)
+        async
+    {
         let n = options.runs
         print("🔍 Running OCR \(n)× on \(images.count) image(s) (\(levelLabel))…")
         print(String(repeating: "─", count: 60))
@@ -254,21 +294,36 @@ struct OCRBenchmark {
             walls.append(wall)
             throughputs.append(t)
             p95s.append(p95 * 1000)
-            runsJSON.append(["run": i, "wall_clock_seconds": wall, "throughput_img_s": t, "p95_latency_ms": p95 * 1000])
+            runsJSON.append([
+                "run": i, "wall_clock_seconds": wall, "throughput_img_s": t,
+                "p95_latency_ms": p95 * 1000,
+            ])
         }
 
         func stats(_ a: [Double]) -> (median: Double, min: Double, max: Double, stddev: Double) {
             let s = a.sorted()
             let mean = a.reduce(0, +) / Double(max(a.count, 1))
-            let variance = a.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(a.count, 1))
+            let variance =
+                a.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(a.count, 1))
             return (s[s.count / 2], s.first ?? 0, s.last ?? 0, variance.squareRoot())
         }
 
-        let w = stats(walls), th = stats(throughputs), p = stats(p95s)
+        let w = stats(walls)
+        let th = stats(throughputs)
+        let p = stats(p95s)
         print(pad("metric", 14) + pad("median", 12) + pad("min", 12) + pad("max", 12) + "stddev")
-        print(pad("wall (s)", 14) + pad(String(format: "%.2f", w.median), 12) + pad(String(format: "%.2f", w.min), 12) + pad(String(format: "%.2f", w.max), 12) + String(format: "%.2f", w.stddev))
-        print(pad("img/s", 14) + pad(String(format: "%.1f", th.median), 12) + pad(String(format: "%.1f", th.min), 12) + pad(String(format: "%.1f", th.max), 12) + String(format: "%.1f", th.stddev))
-        print(pad("p95 (ms)", 14) + pad(String(format: "%.0f", p.median), 12) + pad(String(format: "%.0f", p.min), 12) + pad(String(format: "%.0f", p.max), 12) + String(format: "%.0f", p.stddev))
+        print(
+            pad("wall (s)", 14) + pad(String(format: "%.2f", w.median), 12)
+                + pad(String(format: "%.2f", w.min), 12) + pad(String(format: "%.2f", w.max), 12)
+                + String(format: "%.2f", w.stddev))
+        print(
+            pad("img/s", 14) + pad(String(format: "%.1f", th.median), 12)
+                + pad(String(format: "%.1f", th.min), 12) + pad(String(format: "%.1f", th.max), 12)
+                + String(format: "%.1f", th.stddev))
+        print(
+            pad("p95 (ms)", 14) + pad(String(format: "%.0f", p.median), 12)
+                + pad(String(format: "%.0f", p.min), 12) + pad(String(format: "%.0f", p.max), 12)
+                + String(format: "%.0f", p.stddev))
 
         if options.outputFormat == .json {
             let output: [String: Any] = [
@@ -277,7 +332,10 @@ struct OCRBenchmark {
                 "mode": "single_repeated",
                 "runs": n,
                 "environment": environmentInfo(),
-                "ocr": ocrInfo(level: levelLabel, concurrency: options.concurrency ?? 4, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+                "ocr": ocrInfo(
+                    level: levelLabel, concurrency: options.concurrency ?? 4,
+                    autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"],
+                    legacyEngine: options.legacyEngine),
                 "median": [
                     "wall_clock_seconds": w.median,
                     "throughput_img_s": th.median,
@@ -296,9 +354,13 @@ struct OCRBenchmark {
 
     private static func runSweep(images: [URL], options: RunOptions, levelLabel: String) async {
         let levels = [1, 2, 3, 4, 5, 6, 8]
-        print("🔍 Sweeping concurrency (\(levelLabel)) over [\(levels.map(String.init).joined(separator: ", "))]…")
+        print(
+            "🔍 Sweeping concurrency (\(levelLabel)) over [\(levels.map(String.init).joined(separator: ", "))]…"
+        )
         print(String(repeating: "─", count: 60))
-        print(pad("Concurrency", 13) + pad("Wall(s)", 12) + pad("img/s", 9) + pad("p50(ms)", 11) + pad("p95(ms)", 11) + "p99(ms)")
+        print(
+            pad("Concurrency", 13) + pad("Wall(s)", 12) + pad("img/s", 9) + pad("p50(ms)", 11)
+                + pad("p95(ms)", 11) + "p99(ms)")
         print(String(repeating: "─", count: 60))
 
         var runs: [[String: Any]] = []
@@ -317,10 +379,16 @@ struct OCRBenchmark {
             let empty = results.filter { $0.error == nil && $0.text.isEmpty }.count
             let throughput = elapsed > 0 ? Double(results.count) / elapsed : 0
             let (p50, p95, p99) = percentiles(results.map(\.duration))
-            let accuracy = options.referencesDir.map { computeAccuracy(results: results, referencesDir: $0) }
+            let accuracy = options.referencesDir.map {
+                computeAccuracy(results: results, referencesDir: $0)
+            }
 
-            print(pad(String(level), 13) + pad(String(format: "%.2f", elapsed), 12) + pad(String(format: "%.1f", throughput), 9)
-                + pad(String(format: "%.0f", p50 * 1000), 11) + pad(String(format: "%.0f", p95 * 1000), 11) + String(format: "%.0f", p99 * 1000))
+            print(
+                pad(String(level), 13) + pad(String(format: "%.2f", elapsed), 12)
+                    + pad(String(format: "%.1f", throughput), 9)
+                    + pad(String(format: "%.0f", p50 * 1000), 11)
+                    + pad(String(format: "%.0f", p95 * 1000), 11)
+                    + String(format: "%.0f", p99 * 1000))
 
             var run: [String: Any] = [
                 "concurrency": concurrencyInfo(requested: level),
@@ -343,7 +411,9 @@ struct OCRBenchmark {
                 "corpus_version": options.corpusVersion ?? "",
                 "mode": "sweep",
                 "environment": environmentInfo(),
-                "ocr": ocrInfo(level: levelLabel, concurrency: 0, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+                "ocr": ocrInfo(
+                    level: levelLabel, concurrency: 0, autoLang: options.useAutoLang,
+                    languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
                 "concurrency_levels": levels,
                 "runs": runs,
             ]
@@ -367,7 +437,9 @@ struct OCRBenchmark {
     private static func runAdaptive(images: [URL], options: RunOptions) async {
         let concurrency = options.concurrency ?? 4
         let threshold = options.adaptiveThreshold
-        print("🔍 Adaptive OCR (fast probe → retry accurate when confidence < \(threshold)) on \(images.count) image(s)…")
+        print(
+            "🔍 Adaptive OCR (fast probe → retry accurate when confidence < \(threshold)) on \(images.count) image(s)…"
+        )
         print(String(repeating: "─", count: 60))
 
         // Baseline: always-accurate
@@ -375,10 +447,13 @@ struct OCRBenchmark {
         applyCommonConfig(&accurateConfig, options: options)
         accurateConfig.maxConcurrency = concurrency
         let baseStart = CFAbsoluteTimeGetCurrent()
-        let baseItems = await OCRService.recognizeText(paths: images.map(\.path), config: accurateConfig)
+        let baseItems = await OCRService.recognizeText(
+            paths: images.map(\.path), config: accurateConfig)
         let baseWall = CFAbsoluteTimeGetCurrent() - baseStart
         let baselineStats = runStats(baseItems, wall: baseWall)
-        let accuracyBaseline = options.referencesDir.map { computeAccuracy(results: baseItems, referencesDir: $0) }
+        let accuracyBaseline = options.referencesDir.map {
+            computeAccuracy(results: baseItems, referencesDir: $0)
+        }
 
         let result = await adaptiveRun(images: images, options: options, threshold: threshold)
         let wall = result.wall
@@ -389,13 +464,40 @@ struct OCRBenchmark {
             print(String(repeating: "─", count: 60))
             print("📊 Adaptive vs baseline:")
             print("   " + pad("", 16) + pad("Adaptive", 18) + "Baseline")
-            print("   " + pad("Wall (s)", 16) + pad(String(format: "%.2f", wall), 18) + String(format: "%.2f", baseWall))
-            print("   " + pad("Items/s", 16) + pad(String(format: "%.2f", adaptiveStats["throughput_items_s"] as? Double ?? 0), 18) + String(format: "%.2f", baselineStats["throughput_items_s"] as? Double ?? 0))
-            print("   " + pad("p50 (ms)", 16) + pad(String(format: "%.0f", adaptiveStats["p50_latency_ms"] as? Double ?? 0), 18) + String(format: "%.0f", baselineStats["p50_latency_ms"] as? Double ?? 0))
-            print("   " + pad("p95 (ms)", 16) + pad(String(format: "%.0f", adaptiveStats["p95_latency_ms"] as? Double ?? 0), 18) + String(format: "%.0f", baselineStats["p95_latency_ms"] as? Double ?? 0))
+            print(
+                "   " + pad("Wall (s)", 16) + pad(String(format: "%.2f", wall), 18)
+                    + String(format: "%.2f", baseWall))
+            print(
+                "   " + pad("Items/s", 16)
+                    + pad(
+                        String(format: "%.2f", adaptiveStats["throughput_items_s"] as? Double ?? 0),
+                        18)
+                    + String(format: "%.2f", baselineStats["throughput_items_s"] as? Double ?? 0))
+            print(
+                "   " + pad("p50 (ms)", 16)
+                    + pad(
+                        String(format: "%.0f", adaptiveStats["p50_latency_ms"] as? Double ?? 0), 18)
+                    + String(format: "%.0f", baselineStats["p50_latency_ms"] as? Double ?? 0))
+            print(
+                "   " + pad("p95 (ms)", 16)
+                    + pad(
+                        String(format: "%.0f", adaptiveStats["p95_latency_ms"] as? Double ?? 0), 18)
+                    + String(format: "%.0f", baselineStats["p95_latency_ms"] as? Double ?? 0))
             if let a = accuracyAdaptive, let b = accuracyBaseline, a.compared > 0, b.compared > 0 {
-                print("   " + pad("CER macro (%)", 16) + pad(String(format: "%.2f", a.cerSum / Double(a.compared) * 100), 18) + String(format: "%.2f", b.cerSum / Double(b.compared) * 100))
-                print("   " + pad("CER micro (%)", 16) + pad(String(format: "%.2f", a.cerRefSum > 0 ? Double(a.cerDistSum) / Double(a.cerRefSum) * 100 : 0), 18) + String(format: "%.2f", b.cerRefSum > 0 ? Double(b.cerDistSum) / Double(b.cerRefSum) * 100 : 0))
+                print(
+                    "   " + pad("CER macro (%)", 16)
+                        + pad(String(format: "%.2f", a.cerSum / Double(a.compared) * 100), 18)
+                        + String(format: "%.2f", b.cerSum / Double(b.compared) * 100))
+                print(
+                    "   " + pad("CER micro (%)", 16)
+                        + pad(
+                            String(
+                                format: "%.2f",
+                                a.cerRefSum > 0
+                                    ? Double(a.cerDistSum) / Double(a.cerRefSum) * 100 : 0), 18)
+                        + String(
+                            format: "%.2f",
+                            b.cerRefSum > 0 ? Double(b.cerDistSum) / Double(b.cerRefSum) * 100 : 0))
             }
             let speedup = wall > 0 ? baseWall / wall : 0
             let verdict = speedup >= 1 ? "adaptive wins" : "baseline wins"
@@ -411,7 +513,9 @@ struct OCRBenchmark {
                 "corpus_version": options.corpusVersion ?? "",
                 "mode": "adaptive",
                 "environment": environmentInfo(),
-                "ocr": ocrInfo(level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+                "ocr": ocrInfo(
+                    level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang,
+                    languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
                 "engines": adaptiveEngineInfo(legacyEngine: options.legacyEngine),
                 "adaptive_threshold": threshold,
                 "retried_files": result.retriedFiles,
@@ -427,7 +531,9 @@ struct OCRBenchmark {
     /// One adaptive run at a given retry threshold. Retry rule: empty text,
     /// mean confidence below the threshold, any block below 0.4 confidence, or
     /// more than 25% of blocks below 0.5 confidence.
-    private static func adaptiveRun(images: [URL], options: RunOptions, threshold: Double) async -> AdaptiveRunResult {
+    private static func adaptiveRun(images: [URL], options: RunOptions, threshold: Double) async
+        -> AdaptiveRunResult
+    {
         let paths = images.map(\.path)
         let concurrency = options.concurrency ?? 4
 
@@ -480,9 +586,15 @@ struct OCRBenchmark {
             let key = item.sourcePath ?? item.filename
             if let accurate = accurateBySource[key] {
                 // End-to-end per-file latency = fast probe + accurate retry.
-                finalItems.append(OCRItem(filename: accurate.filename, text: accurate.text, error: accurate.error, duration: item.duration + accurate.duration))
+                finalItems.append(
+                    OCRItem(
+                        filename: accurate.filename, text: accurate.text, error: accurate.error,
+                        duration: item.duration + accurate.duration))
             } else {
-                finalItems.append(OCRItem(filename: item.filename, text: item.text, error: item.error, duration: item.duration))
+                finalItems.append(
+                    OCRItem(
+                        filename: item.filename, text: item.text, error: item.error,
+                        duration: item.duration))
             }
         }
         let wall = CFAbsoluteTimeGetCurrent() - totalStart
@@ -516,7 +628,9 @@ struct OCRBenchmark {
         result.finalItems = finalItems
         result.wall = wall
         result.retriedFiles = retryPaths.count
-        result.accuracy = options.referencesDir.map { computeAccuracy(results: finalItems, referencesDir: $0) }
+        result.accuracy = options.referencesDir.map {
+            computeAccuracy(results: finalItems, referencesDir: $0)
+        }
         result.stats = stats
         result.perFile = perFile
         return result
@@ -527,31 +641,43 @@ struct OCRBenchmark {
     private static func runAdaptiveSweep(images: [URL], options: RunOptions) async {
         let thresholds = [0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
         let concurrency = options.concurrency ?? 4
-        print("🔍 Adaptive threshold sweep (fast probe → retry accurate below T) on \(images.count) image(s)…")
+        print(
+            "🔍 Adaptive threshold sweep (fast probe → retry accurate below T) on \(images.count) image(s)…"
+        )
         print(String(repeating: "─", count: 60))
 
         var accurateConfig = OCRConfiguration.default
         applyCommonConfig(&accurateConfig, options: options)
         accurateConfig.maxConcurrency = concurrency
         let baseStart = CFAbsoluteTimeGetCurrent()
-        let baseItems = await OCRService.recognizeText(paths: images.map(\.path), config: accurateConfig)
+        let baseItems = await OCRService.recognizeText(
+            paths: images.map(\.path), config: accurateConfig)
         let baseWall = CFAbsoluteTimeGetCurrent() - baseStart
         let baselineStats = runStats(baseItems, wall: baseWall)
-        let accuracyBaseline = options.referencesDir.map { computeAccuracy(results: baseItems, referencesDir: $0) }
+        let accuracyBaseline = options.referencesDir.map {
+            computeAccuracy(results: baseItems, referencesDir: $0)
+        }
 
-        print(pad("Thresh", 10) + pad("Retry%", 9) + pad("Wall(s)", 12) + pad("img/s", 9) + pad("p50(ms)", 11) + pad("p95(ms)", 11) + pad("CER%", 9) + "WER%")
+        print(
+            pad("Thresh", 10) + pad("Retry%", 9) + pad("Wall(s)", 12) + pad("img/s", 9)
+                + pad("p50(ms)", 11) + pad("p95(ms)", 11) + pad("CER%", 9) + "WER%")
         print(String(repeating: "─", count: 60))
 
         var runs: [[String: Any]] = []
         for t in thresholds {
             let r = await adaptiveRun(images: images, options: options, threshold: t)
             let retryPct = Double(r.retriedFiles) / Double(max(images.count, 1)) * 100
-            let cer = r.accuracy.map { $0.compared > 0 ? $0.cerSum / Double($0.compared) * 100 : 0 } ?? 0
-            let wer = r.accuracy.map { $0.compared > 0 ? $0.werSum / Double($0.compared) * 100 : 0 } ?? 0
-            print(pad(String(format: "%.2f", t), 10) + pad(String(format: "%.0f", retryPct), 9)
-                + pad(String(format: "%.2f", r.wall), 12) + pad(String(format: "%.1f", r.stats["throughput_items_s"] as? Double ?? 0), 9)
-                + pad(String(format: "%.0f", r.stats["p50_latency_ms"] as? Double ?? 0), 11) + pad(String(format: "%.0f", r.stats["p95_latency_ms"] as? Double ?? 0), 11)
-                + pad(String(format: "%.2f", cer), 9) + String(format: "%.2f", wer))
+            let cer =
+                r.accuracy.map { $0.compared > 0 ? $0.cerSum / Double($0.compared) * 100 : 0 } ?? 0
+            let wer =
+                r.accuracy.map { $0.compared > 0 ? $0.werSum / Double($0.compared) * 100 : 0 } ?? 0
+            print(
+                pad(String(format: "%.2f", t), 10) + pad(String(format: "%.0f", retryPct), 9)
+                    + pad(String(format: "%.2f", r.wall), 12)
+                    + pad(String(format: "%.1f", r.stats["throughput_items_s"] as? Double ?? 0), 9)
+                    + pad(String(format: "%.0f", r.stats["p50_latency_ms"] as? Double ?? 0), 11)
+                    + pad(String(format: "%.0f", r.stats["p95_latency_ms"] as? Double ?? 0), 11)
+                    + pad(String(format: "%.2f", cer), 9) + String(format: "%.2f", wer))
 
             var run: [String: Any] = r.stats
             run["threshold"] = t
@@ -570,7 +696,9 @@ struct OCRBenchmark {
                 "corpus_version": options.corpusVersion ?? "",
                 "mode": "adaptive_sweep",
                 "environment": environmentInfo(),
-                "ocr": ocrInfo(level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+                "ocr": ocrInfo(
+                    level: "fast+accurate", concurrency: concurrency, autoLang: options.useAutoLang,
+                    languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
                 "thresholds": thresholds,
                 "baseline_wall_seconds": baseWall,
                 "runs": runs,
@@ -593,14 +721,22 @@ struct OCRBenchmark {
     /// `--legacy-engine` forces the legacy request. Adaptive is therefore
     /// "legacy fast → document-intelligence accurate", not "fast → accurate".
     private static func adaptiveEngineInfo(legacyEngine: Bool) -> [String: Any] {
-        let fast: [String: Any] = ["api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel()]
+        let fast: [String: Any] = [
+            "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
+        ]
         let accurate: [String: Any]
         if legacyEngine {
-            accurate = ["api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel()]
+            accurate = [
+                "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
+            ]
         } else if #available(macOS 26.0, *) {
-            accurate = ["api": "RecognizeDocumentsRequest", "revision": OCRService.documentsRevisionLabel()]
+            accurate = [
+                "api": "RecognizeDocumentsRequest", "revision": OCRService.documentsRevisionLabel(),
+            ]
         } else {
-            accurate = ["api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel()]
+            accurate = [
+                "api": "RecognizeTextRequest", "revision": OCRService.visionRevisionLabel(),
+            ]
         }
         return ["fast": fast, "accurate": accurate]
     }
@@ -627,10 +763,14 @@ struct OCRBenchmark {
     // MARK: - Resolution sweep
 
     private static func runResizeSweep(images: [URL], options: RunOptions) async {
-        let sizes = [512, 1024, 1536, 2048, 3072, 4096, 0]   // 0 = native
-        print("🔍 Resolution sweep (accurate) over [\(sizes.map { $0 == 0 ? "native" : String($0) }.joined(separator: ", "))]…")
+        let sizes = [512, 1024, 1536, 2048, 3072, 4096, 0]  // 0 = native
+        print(
+            "🔍 Resolution sweep (accurate) over [\(sizes.map { $0 == 0 ? "native" : String($0) }.joined(separator: ", "))]…"
+        )
         print(String(repeating: "─", count: 60))
-        print(pad("MaxSide", 12) + pad("Wall(s)", 12) + pad("img/s", 9) + pad("p50(ms)", 11) + pad("p95(ms)", 11) + pad("CER(%)", 10) + "WER(%)")
+        print(
+            pad("MaxSide", 12) + pad("Wall(s)", 12) + pad("img/s", 9) + pad("p50(ms)", 11)
+                + pad("p95(ms)", 11) + pad("CER(%)", 10) + "WER(%)")
         print(String(repeating: "─", count: 60))
 
         var runs: [[String: Any]] = []
@@ -639,21 +779,29 @@ struct OCRBenchmark {
             applyCommonConfig(&config, options: options)
 
             let start = CFAbsoluteTimeGetCurrent()
-            let (paths, cleanup) = preparePaths(images: images, maxPixelSide: size == 0 ? nil : size)
+            let (paths, cleanup) = preparePaths(
+                images: images, maxPixelSide: size == 0 ? nil : size)
             let results = await OCRService.recognizeText(paths: paths, config: config)
             let wall = CFAbsoluteTimeGetCurrent() - start
             cleanup()
 
             let (p50, p95, _) = percentiles(results.map(\.duration))
             let throughput = wall > 0 ? Double(results.count) / wall : 0
-            let accuracy = options.referencesDir.map { computeAccuracy(results: results, referencesDir: $0) }
-            let cerPct = accuracy.map { $0.compared > 0 ? $0.cerSum / Double($0.compared) * 100 : 0 } ?? 0
-            let werPct = accuracy.map { $0.compared > 0 ? $0.werSum / Double($0.compared) * 100 : 0 } ?? 0
+            let accuracy = options.referencesDir.map {
+                computeAccuracy(results: results, referencesDir: $0)
+            }
+            let cerPct =
+                accuracy.map { $0.compared > 0 ? $0.cerSum / Double($0.compared) * 100 : 0 } ?? 0
+            let werPct =
+                accuracy.map { $0.compared > 0 ? $0.werSum / Double($0.compared) * 100 : 0 } ?? 0
 
             let label = size == 0 ? "native" : String(size)
-            print(pad(label, 12) + pad(String(format: "%.2f", wall), 12) + pad(String(format: "%.1f", throughput), 9)
-                + pad(String(format: "%.0f", p50 * 1000), 11) + pad(String(format: "%.0f", p95 * 1000), 11)
-                + pad(String(format: "%.2f", cerPct), 10) + String(format: "%.2f", werPct))
+            print(
+                pad(label, 12) + pad(String(format: "%.2f", wall), 12)
+                    + pad(String(format: "%.1f", throughput), 9)
+                    + pad(String(format: "%.0f", p50 * 1000), 11)
+                    + pad(String(format: "%.0f", p95 * 1000), 11)
+                    + pad(String(format: "%.2f", cerPct), 10) + String(format: "%.2f", werPct))
 
             var run: [String: Any] = [
                 "max_pixel_side": size,
@@ -673,7 +821,10 @@ struct OCRBenchmark {
                 "corpus_version": options.corpusVersion ?? "",
                 "mode": "resize_sweep",
                 "environment": environmentInfo(),
-                "ocr": ocrInfo(level: "accurate", concurrency: options.concurrency ?? 4, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+                "ocr": ocrInfo(
+                    level: "accurate", concurrency: options.concurrency ?? 4,
+                    autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"],
+                    legacyEngine: options.legacyEngine),
                 "sizes": sizes,
                 "runs": runs,
             ]
@@ -692,7 +843,10 @@ struct OCRBenchmark {
     private static func parseOptions() -> RunOptions {
         var o = RunOptions()
         let args = CommandLine.arguments
-        if args.contains("--help") || args.contains("-h") { o.help = true; return o }
+        if args.contains("--help") || args.contains("-h") {
+            o.help = true
+            return o
+        }
 
         var i = 1
         while i < args.count {
@@ -701,7 +855,8 @@ struct OCRBenchmark {
             case "--json":
                 o.outputFormat = .json
                 if i + 1 < args.count, !args[i + 1].hasPrefix("-") {
-                    o.jsonPath = args[i + 1]; i += 1
+                    o.jsonPath = args[i + 1]
+                    i += 1
                 }
             case "--fast":
                 o.useFast = true
@@ -714,7 +869,9 @@ struct OCRBenchmark {
                     print("❌ --lang requires a value (e.g. ms-MY,en-US).")
                     exit(1)
                 }
-                o.languages = args[i + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                o.languages = args[i + 1].split(separator: ",").map {
+                    $0.trimmingCharacters(in: .whitespaces)
+                }
                 i += 1
             case "--legacy-engine":
                 o.legacyEngine = true
@@ -723,7 +880,8 @@ struct OCRBenchmark {
                     print("❌ --resize-to requires a positive pixel value.")
                     exit(1)
                 }
-                o.resizeTo = n; i += 1
+                o.resizeTo = n
+                i += 1
             case "--resize-sweep":
                 o.resizeSweep = true
             case "--sweep":
@@ -737,46 +895,58 @@ struct OCRBenchmark {
                     print("❌ --adaptive-threshold requires a value between 0 and 1.")
                     exit(1)
                 }
-                o.adaptiveThreshold = t; i += 1
+                o.adaptiveThreshold = t
+                i += 1
             case "--concurrency":
                 guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 1 else {
                     print("❌ --concurrency requires a positive integer value.")
                     exit(1)
                 }
-                o.concurrency = n; i += 1
+                o.concurrency = n
+                i += 1
             case "--references":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     print("❌ --references requires a directory path.")
                     exit(1)
                 }
-                o.referencesDir = args[i + 1]; i += 1
+                o.referencesDir = args[i + 1]
+                i += 1
             case "--corpus-version":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     print("❌ --corpus-version requires a version string.")
                     exit(1)
                 }
-                o.corpusVersion = args[i + 1]; i += 1
+                o.corpusVersion = args[i + 1]
+                i += 1
             case "--shuffle":
                 o.shuffle = true
             case "--warmup":
                 guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 0 else {
-                    print("❌ --warmup requires a non-negative integer (images to discard before measuring).")
+                    print(
+                        "❌ --warmup requires a non-negative integer (images to discard before measuring)."
+                    )
                     exit(1)
                 }
-                o.warmup = n; i += 1
+                o.warmup = n
+                i += 1
             case "--runs":
                 guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 1 else {
                     print("❌ --runs requires a positive integer (measurement passes).")
                     exit(1)
                 }
-                o.runs = n; i += 1
+                o.runs = n
+                i += 1
             default:
                 if a.hasPrefix("-") {
                     print("Unknown option: \(a) (see --help)")
                     exit(1)
                 }
-                if o.folder.isEmpty { o.folder = a }
-                else { print("Unexpected argument: \(a)"); exit(1) }
+                if o.folder.isEmpty {
+                    o.folder = a
+                } else {
+                    print("Unexpected argument: \(a)")
+                    exit(1)
+                }
             }
             i += 1
         }
@@ -784,61 +954,62 @@ struct OCRBenchmark {
     }
 
     private static func printUsage() {
-        print("""
-        OCR Benchmark — measure Apple Vision text recognition performance
+        print(
+            """
+            OCR Benchmark — measure Apple Vision text recognition performance
 
-        Usage:
-          swift run OCRBenchmark <folder-path> [options]
+            Usage:
+              swift run OCRBenchmark <folder-path> [options]
 
-        Options:
-          --json [path]       Output in JSON format (optionally save to file)
-          --fast              Use .fast recognition level (parallel, 2-3x faster, may miss text)
-          --sequential        Process images one at a time (baseline comparison)
-          --concurrency N     Set parallel OCR concurrency (default 4; max 16)
-          --sweep             Sweep concurrency over 1,2,3,4,5,6,8 and print a table
-          --adaptive          Fast probe → retry accurate on low-confidence items; compares vs always-accurate
-          --adaptive-threshold T  Retry when mean confidence < T (default 0.75; range 0-1)
-          --adaptive-sweep    Sweep the adaptive threshold (0.50-0.95) to find the accuracy/latency frontier
-          --auto-lang         Enable automatic language detection per image
-          --lang LIST         Comma-separated recognition languages, e.g. ms-MY,en-US (priority order)
-          --legacy-engine     Force the legacy RecognizeTextRequest engine even on macOS 26
-          --resize-to N       Downscale images to longest side N px before OCR
-          --resize-sweep      Sweep resolutions 512…4096 (+native) vs CER/WER/latency/throughput
-          --references DIR    Compute CER/WER/exact-match against <basename>.txt files in DIR
-          --corpus-version V  Tag the report with the benchmark-corpus version (e.g. 1.0)
-          --warmup N          Discard a warm-up pass over the first N images before measuring
-          --runs N            Repeat the measurement N times and report median/min/max/stddev
-          --help, -h          Show this help
+            Options:
+              --json [path]       Output in JSON format (optionally save to file)
+              --fast              Use .fast recognition level (parallel, 2-3x faster, may miss text)
+              --sequential        Process images one at a time (baseline comparison)
+              --concurrency N     Set parallel OCR concurrency (default 4; max 16)
+              --sweep             Sweep concurrency over 1,2,3,4,5,6,8 and print a table
+              --adaptive          Fast probe → retry accurate on low-confidence items; compares vs always-accurate
+              --adaptive-threshold T  Retry when mean confidence < T (default 0.75; range 0-1)
+              --adaptive-sweep    Sweep the adaptive threshold (0.50-0.95) to find the accuracy/latency frontier
+              --auto-lang         Enable automatic language detection per image
+              --lang LIST         Comma-separated recognition languages, e.g. ms-MY,en-US (priority order)
+              --legacy-engine     Force the legacy RecognizeTextRequest engine even on macOS 26
+              --resize-to N       Downscale images to longest side N px before OCR
+              --resize-sweep      Sweep resolutions 512…4096 (+native) vs CER/WER/latency/throughput
+              --references DIR    Compute CER/WER/exact-match against <basename>.txt files in DIR
+              --corpus-version V  Tag the report with the benchmark-corpus version (e.g. 1.0)
+              --warmup N          Discard a warm-up pass over the first N images before measuring
+              --runs N            Repeat the measurement N times and report median/min/max/stddev
+              --help, -h          Show this help
 
-        Modes (default: accurate + parallel):
-          (no flags)          Accurate + parallel
-          --fast              Fast + parallel
-          --sequential        Accurate + sequential (baseline)
-          --concurrency 8     Accurate + parallel with 8 concurrent requests
-          --adaptive          Fast + retry-accurate cascade (benchmarked vs always-accurate)
-          --adaptive-sweep    Adaptive cascade across thresholds
-          --resize-sweep      Accuracy/latency vs input resolution
+            Modes (default: accurate + parallel):
+              (no flags)          Accurate + parallel
+              --fast              Fast + parallel
+              --sequential        Accurate + sequential (baseline)
+              --concurrency 8     Accurate + parallel with 8 concurrent requests
+              --adaptive          Fast + retry-accurate cascade (benchmarked vs always-accurate)
+              --adaptive-sweep    Adaptive cascade across thresholds
+              --resize-sweep      Accuracy/latency vs input resolution
 
-        Accuracy:
-          For each image `<name>.<ext>`, the reference file `<name>.txt` is loaded from
-          the --references directory and used to compute Character Error Rate (CER),
-          Word Error Rate (WER), and exact-match ratio.
+            Accuracy:
+              For each image `<name>.<ext>`, the reference file `<name>.txt` is loaded from
+              the --references directory and used to compute Character Error Rate (CER),
+              Word Error Rate (WER), and exact-match ratio.
 
-        Examples:
-          swift run OCRBenchmark ~/Screenshots
-          swift run OCRBenchmark ~/Screenshots --fast
-          swift run OCRBenchmark ~/Screenshots --sequential
-          swift run OCRBenchmark ~/Screenshots --concurrency 6 --json results.json
-          swift run OCRBenchmark ~/Screenshots --sweep --json sweep.json
-          swift run OCRBenchmark ~/Screenshots --adaptive --json adaptive.json
-          swift run OCRBenchmark ~/Screenshots --adaptive --adaptive-threshold 0.8
-          swift run OCRBenchmark ~/Screenshots --adaptive-sweep --references ~/gt --json adapt_sweep.json
-          swift run OCRBenchmark ~/Screenshots --resize-sweep --references ~/gt --json resize.json
-          swift run OCRBenchmark ~/Screenshots --lang ms-MY,en-US --json results.json
-          swift run OCRBenchmark ~/Screenshots --legacy-engine --json results.json
-          swift run OCRBenchmark ~/Screenshots --references ~/gt --json results.json
-          swift run OCRBenchmark ~/Screenshots --warmup 10 --runs 5 --json repeated.json
-        """)
+            Examples:
+              swift run OCRBenchmark ~/Screenshots
+              swift run OCRBenchmark ~/Screenshots --fast
+              swift run OCRBenchmark ~/Screenshots --sequential
+              swift run OCRBenchmark ~/Screenshots --concurrency 6 --json results.json
+              swift run OCRBenchmark ~/Screenshots --sweep --json sweep.json
+              swift run OCRBenchmark ~/Screenshots --adaptive --json adaptive.json
+              swift run OCRBenchmark ~/Screenshots --adaptive --adaptive-threshold 0.8
+              swift run OCRBenchmark ~/Screenshots --adaptive-sweep --references ~/gt --json adapt_sweep.json
+              swift run OCRBenchmark ~/Screenshots --resize-sweep --references ~/gt --json resize.json
+              swift run OCRBenchmark ~/Screenshots --lang ms-MY,en-US --json results.json
+              swift run OCRBenchmark ~/Screenshots --legacy-engine --json results.json
+              swift run OCRBenchmark ~/Screenshots --references ~/gt --json results.json
+              swift run OCRBenchmark ~/Screenshots --warmup 10 --runs 5 --json repeated.json
+            """)
     }
 
     enum Format {

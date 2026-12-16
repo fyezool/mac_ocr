@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 import OCRCore
 
 // Console table + JSON emission for benchmark runs.
@@ -8,7 +8,8 @@ import OCRCore
 extension OCRBenchmark {
     static func printSingleTable(
         results: [OCRItem], totalElapsed: TimeInterval, totalDuration: TimeInterval,
-        avgDuration: TimeInterval, imagesPerSecond: Double, successful: Int, failed: Int, empty: Int,
+        avgDuration: TimeInterval, imagesPerSecond: Double, successful: Int, failed: Int,
+        empty: Int,
         p50: Double, p95: Double, p99: Double, accuracy: AccuracySummary?, concurrency: Int
     ) {
         let header = "Duration     File\(String(repeating: " ", count: 36))Chars  Error"
@@ -19,7 +20,8 @@ extension OCRBenchmark {
             let charCount = r.text.count
             let errorStr = r.error ?? (r.text.isEmpty ? "(no text)" : "")
             let name = r.filename.count > 38 ? String(r.filename.prefix(35)) + "…" : r.filename
-            let line = "\(durationStr)  \(name.padding(toLength: 40, withPad: " ", startingAt: 0))  \(String(format: "%7d", charCount))  \(errorStr)"
+            let line =
+                "\(durationStr)  \(name.padding(toLength: 40, withPad: " ", startingAt: 0))  \(String(format: "%7d", charCount))  \(errorStr)"
             print(line)
         }
 
@@ -38,13 +40,26 @@ extension OCRBenchmark {
         print(String(format: "   p95 latency:       %.0f ms", p95 * 1000))
         print(String(format: "   p99 latency:       %.0f ms", p99 * 1000))
         if let accuracy, accuracy.compared > 0 {
-            let cerMicro = accuracy.cerRefSum > 0 ? Double(accuracy.cerDistSum) / Double(accuracy.cerRefSum) * 100 : 0
-            let werMicro = accuracy.werRefSum > 0 ? Double(accuracy.werDistSum) / Double(accuracy.werRefSum) * 100 : 0
-            print(String(format: "   CER macro (chars): %.3f%%", accuracy.cerSum / Double(accuracy.compared) * 100))
+            let cerMicro =
+                accuracy.cerRefSum > 0
+                ? Double(accuracy.cerDistSum) / Double(accuracy.cerRefSum) * 100 : 0
+            let werMicro =
+                accuracy.werRefSum > 0
+                ? Double(accuracy.werDistSum) / Double(accuracy.werRefSum) * 100 : 0
+            print(
+                String(
+                    format: "   CER macro (chars): %.3f%%",
+                    accuracy.cerSum / Double(accuracy.compared) * 100))
             print(String(format: "   CER micro (chars): %.3f%%", cerMicro))
-            print(String(format: "   WER macro (words): %.3f%%", accuracy.werSum / Double(accuracy.compared) * 100))
+            print(
+                String(
+                    format: "   WER macro (words): %.3f%%",
+                    accuracy.werSum / Double(accuracy.compared) * 100))
             print(String(format: "   WER micro (words): %.3f%%", werMicro))
-            print(String(format: "   Exact match:       %.1f%% (%d references)", accuracy.exactSum / Double(accuracy.compared) * 100, accuracy.compared))
+            print(
+                String(
+                    format: "   Exact match:       %.1f%% (%d references)",
+                    accuracy.exactSum / Double(accuracy.compared) * 100, accuracy.compared))
         }
     }
 
@@ -80,7 +95,9 @@ extension OCRBenchmark {
             "corpus_version": options.corpusVersion ?? "",
             "mode": "single",
             "environment": environmentInfo(),
-            "ocr": ocrInfo(level: levelLabel, concurrency: concurrency, autoLang: options.useAutoLang, languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
+            "ocr": ocrInfo(
+                level: levelLabel, concurrency: concurrency, autoLang: options.useAutoLang,
+                languages: options.languages ?? ["en-US"], legacyEngine: options.legacyEngine),
             "summary": summary,
             "results": results.map { r in
                 [
@@ -98,8 +115,10 @@ extension OCRBenchmark {
     }
 
     static func emitJSON(_ object: [String: Any], path: String?) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
-              let string = String(data: data, encoding: .utf8)
+        guard
+            let data = try? JSONSerialization.data(
+                withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+            let string = String(data: data, encoding: .utf8)
         else {
             print("{}")
             return

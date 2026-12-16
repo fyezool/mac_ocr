@@ -25,9 +25,11 @@ struct HistoryTabView: View {
                 if app.history.isEmpty {
                     emptyState
                 } else {
-                    Text("Past OCR sessions are saved on this Mac (last 30). Expand a session to view or copy its text.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        "Past OCR sessions are saved on this Mac (last 30). Expand a session to view or copy its text."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     historyList
                 }
             }
@@ -93,9 +95,12 @@ private struct HistoryRow: View {
                             .font(.subheadline.bold())
 
                         HStack(spacing: 8) {
-                            Label(entry.date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Label(
+                                entry.date.formatted(date: .abbreviated, time: .shortened),
+                                systemImage: "calendar"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
 
                             Text("•")
 

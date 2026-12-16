@@ -29,7 +29,8 @@ public enum ServerSupport {
         // Reject absurd boundaries early (DoS via huge search pattern)
         let boundaryBytes = Array(boundary.utf8)
         guard !boundary.isEmpty, boundary.count <= 1024,
-              !boundaryBytes.contains(13), !boundaryBytes.contains(10), !boundaryBytes.contains(0) else {
+            !boundaryBytes.contains(13), !boundaryBytes.contains(10), !boundaryBytes.contains(0)
+        else {
             return ParsedUpload()
         }
         let bm = "--\(boundary)".data(using: .utf8)!
@@ -43,11 +44,15 @@ public enum ServerSupport {
             guard let bs = body[pos...].range(of: bm) else { break }
             let ps = bs.upperBound
             var pe = body.endIndex
-            if let n = body[ps...].range(of: bm) { pe = n.lowerBound }
-            else if let e = body[ps...].range(of: "--\(boundary)--".data(using: .utf8)!) { pe = e.lowerBound }
+            if let n = body[ps...].range(of: bm) {
+                pe = n.lowerBound
+            } else if let e = body[ps...].range(of: "--\(boundary)--".data(using: .utf8)!) {
+                pe = e.lowerBound
+            }
             let part = body[ps..<pe]
             if let cr = part.range(of: "\r\n\r\n".data(using: .utf8)!),
-               let h = String(data: part[part.startIndex..<cr.lowerBound], encoding: .utf8) {
+                let h = String(data: part[part.startIndex..<cr.lowerBound], encoding: .utf8)
+            {
                 let raw = Data(part[cr.upperBound...])
                 let content: Data
                 if raw.count >= 2, raw[raw.count - 2] == 13, raw[raw.count - 1] == 10 {
@@ -56,10 +61,12 @@ public enum ServerSupport {
                     content = raw
                 }
                 if h.contains("name=\"image\"") {
-                    parsed.files.append(UploadedFile(name: extractFilename(from: h) ?? "upload", data: content))
+                    parsed.files.append(
+                        UploadedFile(name: extractFilename(from: h) ?? "upload", data: content))
                 } else if h.contains("name=\"options\"") {
                     // Cap options field to prevent memory DoS
-                    let capped = content.count > maxOptionsBytes ? content.prefix(maxOptionsBytes) : content
+                    let capped =
+                        content.count > maxOptionsBytes ? content.prefix(maxOptionsBytes) : content
                     parsed.optionsJSON = String(data: Data(capped), encoding: .utf8)
                 }
             }
@@ -114,13 +121,15 @@ public enum ServerSupport {
             let header = Array(prefix.prefix(4))
             return header == [0x49, 0x49, 0x2A, 0x00] || header == [0x4D, 0x4D, 0x00, 0x2A]
         case "heic":
-            guard prefix.count >= 12, Array(prefix[4..<8]) == Array("ftyp".utf8) else { return false }
+            guard prefix.count >= 12, Array(prefix[4..<8]) == Array("ftyp".utf8) else {
+                return false
+            }
             let brand = String(decoding: prefix[8..<12], as: UTF8.self)
             return ["heic", "heix", "hevc", "hevx", "mif1", "msf1"].contains(brand)
         case "webp":
             return Array(prefix.prefix(4)) == Array("RIFF".utf8)
                 && data.count >= 12
-                && [UInt8](data[data.startIndex + 8 ..< data.startIndex + 12]) == Array("WEBP".utf8)
+                && [UInt8](data[data.startIndex + 8..<data.startIndex + 12]) == Array("WEBP".utf8)
         default:
             return false
         }
@@ -152,7 +161,9 @@ public enum ServerSupport {
 
     /// Map a temp UUID filename back to the original uploaded name, preserving
     /// a "(page N)" suffix for multi-page PDFs.
-    public static func mapFilename(_ filename: String, originalByTempName: [String: String]) -> String {
+    public static func mapFilename(_ filename: String, originalByTempName: [String: String])
+        -> String
+    {
         if let range = filename.range(of: " (page ") {
             let base = String(filename[..<range.lowerBound])
             guard let orig = originalByTempName[base] else { return filename }
@@ -166,11 +177,16 @@ public enum ServerSupport {
 
 public struct BatchOCRResponse: Codable {
     public let results: [OCRItem]
-    public let server_duration_seconds: Double
+    public let serverDurationSeconds: Double
 
-    public init(results: [OCRItem], server_duration_seconds: Double) {
+    public init(results: [OCRItem], serverDurationSeconds: Double) {
         self.results = results
-        self.server_duration_seconds = server_duration_seconds
+        self.serverDurationSeconds = serverDurationSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case results
+        case serverDurationSeconds = "server_duration_seconds"
     }
 }
 
@@ -184,7 +200,10 @@ public struct AgentOptions: Codable {
     public let structured: Bool?
     public let enhanceSmallText: Bool?
 
-    public init(mode: String?, languages: [String]?, customWords: [String]?, confidenceThreshold: Double?, structured: Bool?, enhanceSmallText: Bool?) {
+    public init(
+        mode: String?, languages: [String]?, customWords: [String]?, confidenceThreshold: Double?,
+        structured: Bool?, enhanceSmallText: Bool?
+    ) {
         self.mode = mode
         self.languages = languages
         self.customWords = customWords
@@ -197,23 +216,36 @@ public struct AgentOptions: Codable {
 /// Structured agent API response: per-file blocks + confidence.
 public struct StructuredBatchResponse: Codable {
     public let results: [OCRStructuredItem]
-    public let server_duration_seconds: Double
-    public let processing_ms: Double
+    public let serverDurationSeconds: Double
+    public let processingMs: Double
     public let strategy: String
     public let engine: String
-    public let engine_revision: String
-    public let engine_api: String
+    public let engineRevision: String
+    public let engineAPI: String
     public let language: String
 
-    public init(results: [OCRStructuredItem], server_duration_seconds: Double, processing_ms: Double, strategy: String, engine: String, engine_revision: String, engine_api: String, language: String) {
+    public init(
+        results: [OCRStructuredItem], serverDurationSeconds: Double, processingMs: Double,
+        strategy: String, engine: String, engineRevision: String, engineAPI: String,
+        language: String
+    ) {
         self.results = results
-        self.server_duration_seconds = server_duration_seconds
-        self.processing_ms = processing_ms
+        self.serverDurationSeconds = serverDurationSeconds
+        self.processingMs = processingMs
         self.strategy = strategy
         self.engine = engine
-        self.engine_revision = engine_revision
-        self.engine_api = engine_api
+        self.engineRevision = engineRevision
+        self.engineAPI = engineAPI
         self.language = language
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case results
+        case serverDurationSeconds = "server_duration_seconds"
+        case processingMs = "processing_ms"
+        case strategy, engine, language
+        case engineRevision = "engine_revision"
+        case engineAPI = "engine_api"
     }
 }
 
@@ -242,8 +274,10 @@ public struct HTTPRequest {
         var contentLengthValues: [String] = []
         for line in hL.dropFirst() {
             if let c = line.firstIndex(of: ":") {
-                let key = String(line[line.startIndex..<c]).trimmingCharacters(in: .whitespaces).lowercased()
-                let value = String(line[line.index(after: c)...].trimmingCharacters(in: .whitespaces))
+                let key = String(line[line.startIndex..<c]).trimmingCharacters(in: .whitespaces)
+                    .lowercased()
+                let value = String(
+                    line[line.index(after: c)...].trimmingCharacters(in: .whitespaces))
                 if key == "content-length" { contentLengthValues.append(value) }
                 h[key] = value
             }
@@ -259,8 +293,12 @@ public struct HTTPRequest {
         } else {
             body = payload
         }
-        if let ct = h["content-type"], ct.lowercased().hasPrefix("multipart/form-data"), let br = ct.range(of: "boundary=", options: .caseInsensitive) {
-            boundary = String(ct[br.upperBound...]).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\"", with: "").removingPercentEncoding ?? ""
+        if let ct = h["content-type"], ct.lowercased().hasPrefix("multipart/form-data"),
+            let br = ct.range(of: "boundary=", options: .caseInsensitive)
+        {
+            boundary =
+                String(ct[br.upperBound...]).trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: "\"", with: "").removingPercentEncoding ?? ""
         } else {
             boundary = nil
         }

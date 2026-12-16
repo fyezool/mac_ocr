@@ -15,33 +15,33 @@ struct ServerTabView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                    headerSection
-                    statusCard
-                    settingsCard
+                headerSection
+                statusCard
+                settingsCard
 
-                    if let err = server.errorMessage {
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                            Text(err)
-                                .font(.subheadline)
-                                .foregroundStyle(.red)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.red.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                if let err = server.errorMessage {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(err)
+                            .font(.subheadline)
+                            .foregroundStyle(.red)
                     }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.red.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
 
-                    if server.isRunning {
-                        clientsSection
-                    }
+                if server.isRunning {
+                    clientsSection
+                }
 
-                    if !server.logs.isEmpty {
-                        logSection
-                    } else {
-                        emptyLogState
-                    }
+                if !server.logs.isEmpty {
+                    logSection
+                } else {
+                    emptyLogState
+                }
 
             }
             .padding(20)
@@ -100,10 +100,14 @@ struct ServerTabView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Label(server.authRequired ? "Token auth is ON — POST /ocr requires X-OCR-Token" : "Token auth is OFF — anyone on the LAN can submit OCR jobs",
-                      systemImage: server.authRequired ? "lock.fill" : "lock.open")
-                    .font(.caption)
-                    .foregroundStyle(server.authRequired ? .green : .orange)
+                Label(
+                    server.authRequired
+                        ? "Token auth is ON — POST /ocr requires X-OCR-Token"
+                        : "Token auth is OFF — anyone on the LAN can submit OCR jobs",
+                    systemImage: server.authRequired ? "lock.fill" : "lock.open"
+                )
+                .font(.caption)
+                .foregroundStyle(server.authRequired ? .green : .orange)
             }
         }
         .padding(16)
@@ -153,9 +157,11 @@ struct ServerTabView: View {
                 }
             }
 
-            Text("Clients send the token as an X-OCR-Token header or Authorization: Bearer …; the web UI reads ?token= from its URL. GET / and /health stay open (except POST /ocr). Stop the server to change settings.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(
+                "Clients send the token as an X-OCR-Token header or Authorization: Bearer …; the web UI reads ?token= from its URL. GET / and /health stay open (except POST /ocr). Stop the server to change settings."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .padding(16)
         .background(.fill.quinary)
@@ -224,7 +230,8 @@ struct ServerTabView: View {
                 .foregroundStyle(.secondary)
             }
 
-            ForEach(Array(server.logs.reversed().prefix(20).enumerated()), id: \.element.id) { _, entry in
+            ForEach(Array(server.logs.reversed().prefix(20).enumerated()), id: \.element.id) {
+                _, entry in
                 LogRow(entry: entry)
             }
         }
@@ -282,9 +289,13 @@ private struct ClientRow: View {
 
             Spacer()
 
-            Text(client.isActive ? "connected \(Text(client.connectedAt, style: .relative))" : "\(Text(String(format: "%.1fs", client.duration)))")
-                .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
+            Text(
+                client.isActive
+                    ? "connected \(Text(client.connectedAt, style: .relative))"
+                    : "\(Text(String(format: "%.1fs", client.duration)))"
+            )
+            .font(.caption.monospaced())
+            .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 8)

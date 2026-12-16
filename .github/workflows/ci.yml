@@ -15,6 +15,11 @@ jobs:
           swift --version
           xcodebuild -version
 
+      - name: Format lint (strict)
+        run: >
+          xcrun swift-format lint --strict
+          $(find OCR-App OCRBenchmark/Sources OCRBenchmark/Tests tools -name '*.swift')
+
       - name: Unit + integration tests (OCRCore)
         run: swift test --package-path OCRBenchmark
 

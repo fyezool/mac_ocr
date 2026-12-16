@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import OCRCore
 
 final class OCRCoreTests: XCTestCase {
@@ -6,7 +7,8 @@ final class OCRCoreTests: XCTestCase {
     // MARK: - Text normalization / metrics
 
     func testNormalizeText() {
-        XCTAssertEqual(OCRService.normalizeText("  Hello   WORLD\nfoo\tbar "), "hello world foo bar")
+        XCTAssertEqual(
+            OCRService.normalizeText("  Hello   WORLD\nfoo\tbar "), "hello world foo bar")
         XCTAssertEqual(OCRService.normalizeText(""), "")
     }
 
@@ -20,7 +22,7 @@ final class OCRCoreTests: XCTestCase {
     func testCERDetail() {
         let exact = OCRService.cerDetail(reference: "RM 1,250.00", predicted: "RM 1,250.00")
         XCTAssertEqual(exact.rate, 0, accuracy: 1e-9)
-        XCTAssertEqual(exact.refCount, 11)   // "rm 1,250.00"
+        XCTAssertEqual(exact.refCount, 11)  // "rm 1,250.00"
         XCTAssertEqual(exact.dist, 0)
 
         let sub = OCRService.cerDetail(reference: "abc", predicted: "axc")
@@ -39,8 +41,10 @@ final class OCRCoreTests: XCTestCase {
 
         XCTAssertEqual(OCRService.cerStrictDetail(reference: "Hello", predicted: "hello").dist, 1)
         XCTAssertEqual(OCRService.cerStrictDetail(reference: "Hello", predicted: "Hello").dist, 0)
-        XCTAssertEqual(OCRService.werStrictDetail(reference: "one TWO", predicted: "one two").dist, 1)
-        XCTAssertEqual(OCRService.werStrictDetail(reference: "one two", predicted: "one two").dist, 0)
+        XCTAssertEqual(
+            OCRService.werStrictDetail(reference: "one TWO", predicted: "one two").dist, 1)
+        XCTAssertEqual(
+            OCRService.werStrictDetail(reference: "one two", predicted: "one two").dist, 0)
     }
 
     func testPageNumberExtraction() {
@@ -76,31 +80,41 @@ final class OCRCoreTests: XCTestCase {
     // MARK: - Adaptive routing
 
     func testShouldRetryEmptyText() {
-        let d = OCRService.shouldRetry(textIsEmpty: true, meanConfidence: 0.99, minConfidence: 0.9, lowConfidenceRatio: 0, threshold: 0.75)
+        let d = OCRService.shouldRetry(
+            textIsEmpty: true, meanConfidence: 0.99, minConfidence: 0.9, lowConfidenceRatio: 0,
+            threshold: 0.75)
         XCTAssertTrue(d.retry)
         XCTAssertEqual(d.reason, "empty_text")
     }
 
     func testShouldRetryMinConfidenceHidesBehindHighMean() {
-        let d = OCRService.shouldRetry(textIsEmpty: false, meanConfidence: 0.91, minConfidence: 0.20, lowConfidenceRatio: 0.1, threshold: 0.75)
+        let d = OCRService.shouldRetry(
+            textIsEmpty: false, meanConfidence: 0.91, minConfidence: 0.20, lowConfidenceRatio: 0.1,
+            threshold: 0.75)
         XCTAssertTrue(d.retry)
         XCTAssertEqual(d.reason, "min_confidence")
     }
 
     func testShouldRetryLowRatio() {
-        let d = OCRService.shouldRetry(textIsEmpty: false, meanConfidence: 0.8, minConfidence: 0.6, lowConfidenceRatio: 0.3, threshold: 0.75)
+        let d = OCRService.shouldRetry(
+            textIsEmpty: false, meanConfidence: 0.8, minConfidence: 0.6, lowConfidenceRatio: 0.3,
+            threshold: 0.75)
         XCTAssertTrue(d.retry)
         XCTAssertEqual(d.reason, "low_ratio")
     }
 
     func testShouldRetryMeanBelowThreshold() {
-        let d = OCRService.shouldRetry(textIsEmpty: false, meanConfidence: 0.6, minConfidence: 0.6, lowConfidenceRatio: 0, threshold: 0.75)
+        let d = OCRService.shouldRetry(
+            textIsEmpty: false, meanConfidence: 0.6, minConfidence: 0.6, lowConfidenceRatio: 0,
+            threshold: 0.75)
         XCTAssertTrue(d.retry)
         XCTAssertEqual(d.reason, "mean_confidence")
     }
 
     func testShouldRetryAccept() {
-        let d = OCRService.shouldRetry(textIsEmpty: false, meanConfidence: 0.9, minConfidence: 0.6, lowConfidenceRatio: 0, threshold: 0.75)
+        let d = OCRService.shouldRetry(
+            textIsEmpty: false, meanConfidence: 0.9, minConfidence: 0.6, lowConfidenceRatio: 0,
+            threshold: 0.75)
         XCTAssertFalse(d.retry)
         XCTAssertNil(d.reason)
     }
@@ -108,25 +122,29 @@ final class OCRCoreTests: XCTestCase {
     // MARK: - Coordinate conversion (Vision bottom-left → bitmap top-left)
 
     func testBitmapRectConversion() {
-        let r = OCRService.bitmapRect(fromNormalized: [0.1, 0.1, 0.2, 0.05], imageWidth: 1000, imageHeight: 2000)
+        let r = OCRService.bitmapRect(
+            fromNormalized: [0.1, 0.1, 0.2, 0.05], imageWidth: 1000, imageHeight: 2000)
         XCTAssertNotNil(r)
         XCTAssertEqual(r!.x, 100, accuracy: 1e-9)
-        XCTAssertEqual(r!.y, 1700, accuracy: 1e-9)   // (1 - 0.1 - 0.05) * 2000
+        XCTAssertEqual(r!.y, 1700, accuracy: 1e-9)  // (1 - 0.1 - 0.05) * 2000
         XCTAssertEqual(r!.width, 200, accuracy: 1e-9)
         XCTAssertEqual(r!.height, 100, accuracy: 1e-9)
     }
 
     func testBitmapRectTopAndBottom() {
         // Top of the image: block bottom at y=0.9 with height 0.1 → bitmap y=0.
-        let top = OCRService.bitmapRect(fromNormalized: [0, 0.9, 0.5, 0.1], imageWidth: 100, imageHeight: 100)
+        let top = OCRService.bitmapRect(
+            fromNormalized: [0, 0.9, 0.5, 0.1], imageWidth: 100, imageHeight: 100)
         XCTAssertEqual(top!.y, 0, accuracy: 1e-9)
         // Bottom of the image (y=0) maps to bitmap y = H - h.
-        let bottom = OCRService.bitmapRect(fromNormalized: [0, 0, 0.5, 0.1], imageWidth: 100, imageHeight: 100)
+        let bottom = OCRService.bitmapRect(
+            fromNormalized: [0, 0, 0.5, 0.1], imageWidth: 100, imageHeight: 100)
         XCTAssertEqual(bottom!.y, 90, accuracy: 1e-9)
     }
 
     func testBitmapRectBadInput() {
-        XCTAssertNil(OCRService.bitmapRect(fromNormalized: [0.1, 0.2], imageWidth: 100, imageHeight: 100))
+        XCTAssertNil(
+            OCRService.bitmapRect(fromNormalized: [0.1, 0.2], imageWidth: 100, imageHeight: 100))
     }
 
     // MARK: - Concurrency policy
@@ -163,7 +181,7 @@ final class OCRCoreTests: XCTestCase {
         let gate = OCRService.visionGate
         gate.setLimit(2)
         await gate.acquire()
-        await gate.acquire()          // budget exhausted (active == limit)
+        await gate.acquire()  // budget exhausted (active == limit)
 
         // A third acquirer must block, then complete once a slot is released.
         let thirdFinished = await withTaskGroup(of: Bool.self) { group -> Bool in
@@ -172,8 +190,8 @@ final class OCRCoreTests: XCTestCase {
                 gate.release()
                 return true
             }
-            try? await Task.sleep(nanoseconds: 100_000_000)   // let it enqueue
-            gate.release()                                     // free one slot
+            try? await Task.sleep(nanoseconds: 100_000_000)  // let it enqueue
+            gate.release()  // free one slot
             var done = false
             for await ok in group where ok { done = true }
             return done
@@ -181,7 +199,7 @@ final class OCRCoreTests: XCTestCase {
         XCTAssertTrue(thirdFinished, "blocked acquirer never resumed")
 
         gate.release()
-        gate.release()                // release the two original holds
+        gate.release()  // release the two original holds
         gate.setLimit(OCRService.defaultVisionConcurrency)
     }
 
@@ -231,13 +249,15 @@ final class OCRCoreTests: XCTestCase {
 
     func testPDFRenderScaleCustomCap() {
         let bounds = CGRect(x: 0, y: 0, width: 1000, height: 1000)
-        XCTAssertEqual(OCRService.renderScale(for: bounds, maxPixelSide: 512), 0.512, accuracy: 1e-6)
+        XCTAssertEqual(
+            OCRService.renderScale(for: bounds, maxPixelSide: 512), 0.512, accuracy: 1e-6)
     }
 
     // MARK: - Progress + adaptive cascade (GUI hooks)
 
     private func writeTempPNG(text: String) throws -> String {
-        let w = 400, h = 120
+        let w = 400
+        let h = 120
         let style = NSMutableParagraphStyle()
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 28),
@@ -247,12 +267,13 @@ final class OCRCoreTests: XCTestCase {
         let nsImage = NSImage(size: NSSize(width: w, height: h))
         nsImage.lockFocus()
         NSColor.white.drawSwatch(in: NSRect(x: 0, y: 0, width: w, height: h))
-        (text as NSString).draw(in: NSRect(x: 10, y: 40, width: w - 20, height: 40),
-                                 withAttributes: attrs)
+        (text as NSString).draw(
+            in: NSRect(x: 10, y: 40, width: w - 20, height: 40),
+            withAttributes: attrs)
         nsImage.unlockFocus()
         guard let tiff = nsImage.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let data = rep.representation(using: .png, properties: [:])
+            let rep = NSBitmapImageRep(data: tiff),
+            let data = rep.representation(using: .png, properties: [:])
         else { throw NSError(domain: "test", code: 2) }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("ocr-progress-\(UUID().uuidString).png")
@@ -274,7 +295,9 @@ final class OCRCoreTests: XCTestCase {
         }
         let box = Box()
         let items = await OCRService.recognizeText(paths: [p1, p2]) { done, total in
-            box.lock.lock(); box.seen.append((done, total)); box.lock.unlock()
+            box.lock.lock()
+            box.seen.append((done, total))
+            box.lock.unlock()
         }
         XCTAssertEqual(items.count, 2)
         XCTAssertEqual(box.seen.last?.0, 2)
@@ -284,7 +307,9 @@ final class OCRCoreTests: XCTestCase {
 
     // MARK: - Layout reconstruction (pure)
 
-    private func line(_ text: String, x: Double, y: Double, w: Double = 0.4, h: Double = 0.03, conf: Float? = nil) -> OCRService.LayoutLine {
+    private func line(
+        _ text: String, x: Double, y: Double, w: Double = 0.4, h: Double = 0.03, conf: Float? = nil
+    ) -> OCRService.LayoutLine {
         OCRService.LayoutLine(text: text, confidence: conf, x: x, y: y, width: w, height: h)
     }
 
@@ -311,8 +336,9 @@ final class OCRCoreTests: XCTestCase {
             line("L3", x: 0.05, y: 0.80),
         ]
         let text = OCRService.reconstructLayout(lines: lines).text
-        XCTAssertLessThan(text.range(of: "L3")!.lowerBound, text.range(of: "R1")!.lowerBound,
-                          "left column must finish before right column starts: \(text)")
+        XCTAssertLessThan(
+            text.range(of: "L3")!.lowerBound, text.range(of: "R1")!.lowerBound,
+            "left column must finish before right column starts: \(text)")
         XCTAssertEqual(text, "L1\n\nL2\n\nL3\n\nR1\n\nR2")
     }
 

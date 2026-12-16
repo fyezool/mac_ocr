@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 import OCRCore
 
 // Environment / engine metadata recorded in benchmark JSON.
@@ -24,7 +24,10 @@ extension OCRBenchmark {
         ]
     }
 
-    static func ocrInfo(level: String, concurrency: Int, autoLang: Bool, languages: [String] = ["en-US"], legacyEngine: Bool = false) -> [String: Any] {
+    static func ocrInfo(
+        level: String, concurrency: Int, autoLang: Bool, languages: [String] = ["en-US"],
+        legacyEngine: Bool = false
+    ) -> [String: Any] {
         return [
             "recognition_level": level,
             "recognition_languages": languages,
@@ -59,7 +62,8 @@ extension OCRBenchmark {
 
     static func visionEngineRevision(level: String, legacyEngine: Bool) -> String {
         if level.contains("fast") && level.contains("accurate") {
-            return "fast=\(OCRService.visionRevisionLabel()),accurate=\(accurateRevision(legacy: legacyEngine))"
+            return
+                "fast=\(OCRService.visionRevisionLabel()),accurate=\(accurateRevision(legacy: legacyEngine))"
         }
         if level == "fast" { return OCRService.visionRevisionLabel() }
         return accurateRevision(legacy: legacyEngine)

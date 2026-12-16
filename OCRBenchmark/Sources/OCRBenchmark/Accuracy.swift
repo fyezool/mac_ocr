@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 import OCRCore
 
 // Accuracy metrics (CER/WER, strict + normalized) against reference transcripts.
@@ -15,12 +15,15 @@ extension OCRBenchmark {
             // PDFs and images, preserving the old layout.
             var refPath = (referencesDir as NSString).appendingPathComponent("\(base).txt")
             if let page = OCRService.pageNumber(from: r.filename) {
-                let pageRef = (referencesDir as NSString).appendingPathComponent("\(base).page-\(String(format: "%03d", page)).txt")
+                let pageRef = (referencesDir as NSString).appendingPathComponent(
+                    "\(base).page-\(String(format: "%03d", page)).txt")
                 if FileManager.default.fileExists(atPath: pageRef) {
                     refPath = pageRef
                 }
             }
-            guard let reference = try? String(contentsOfFile: refPath, encoding: .utf8) else { continue }
+            guard let reference = try? String(contentsOfFile: refPath, encoding: .utf8) else {
+                continue
+            }
 
             let c = cerDetail(reference: reference, predicted: r.text)
             let w = werDetail(reference: reference, predicted: r.text)
@@ -43,16 +46,23 @@ extension OCRBenchmark {
             summary.strictWerDistSum += sw.dist
             summary.strictWerRefSum += sw.refCount
             summary.strictExactSum += strictExact
-            summary.perFile.append(["filename": r.filename, "cer": c.rate, "wer": w.rate, "exact": exact == 1.0, "cer_strict": sc.rate, "wer_strict": sw.rate, "exact_strict": strictExact == 1.0])
+            summary.perFile.append([
+                "filename": r.filename, "cer": c.rate, "wer": w.rate, "exact": exact == 1.0,
+                "cer_strict": sc.rate, "wer_strict": sw.rate, "exact_strict": strictExact == 1.0,
+            ])
         }
         return summary
     }
 
     static func accuracyJSON(_ a: AccuracySummary) -> [String: Any] {
         guard a.compared > 0 else {
-            return ["compared": 0, "cer_macro": 0, "cer_micro": 0, "wer_macro": 0, "wer_micro": 0, "exact_match": 0,
-                    "cer_macro_strict": 0, "cer_micro_strict": 0, "wer_macro_strict": 0, "wer_micro_strict": 0, "exact_match_strict": 0,
-                    "per_file": []]
+            return [
+                "compared": 0, "cer_macro": 0, "cer_micro": 0, "wer_macro": 0, "wer_micro": 0,
+                "exact_match": 0,
+                "cer_macro_strict": 0, "cer_micro_strict": 0, "wer_macro_strict": 0,
+                "wer_micro_strict": 0, "exact_match_strict": 0,
+                "per_file": [],
+            ]
         }
         return [
             "compared": a.compared,
@@ -62,9 +72,11 @@ extension OCRBenchmark {
             "wer_micro": a.werRefSum > 0 ? Double(a.werDistSum) / Double(a.werRefSum) : 0,
             "exact_match": a.exactSum / Double(a.compared),
             "cer_macro_strict": a.strictCerSum / Double(a.compared),
-            "cer_micro_strict": a.strictCerRefSum > 0 ? Double(a.strictCerDistSum) / Double(a.strictCerRefSum) : 0,
+            "cer_micro_strict": a.strictCerRefSum > 0
+                ? Double(a.strictCerDistSum) / Double(a.strictCerRefSum) : 0,
             "wer_macro_strict": a.strictWerSum / Double(a.compared),
-            "wer_micro_strict": a.strictWerRefSum > 0 ? Double(a.strictWerDistSum) / Double(a.strictWerRefSum) : 0,
+            "wer_micro_strict": a.strictWerRefSum > 0
+                ? Double(a.strictWerDistSum) / Double(a.strictWerRefSum) : 0,
             "exact_match_strict": a.strictExactSum / Double(a.compared),
             "per_file": a.perFile,
         ]
@@ -74,13 +86,23 @@ extension OCRBenchmark {
 
     static func normalize(_ s: String) -> String { OCRService.normalizeText(s) }
 
-    static func levenshtein<Element: Equatable>(_ a: [Element], _ b: [Element]) -> Int { OCRService.levenshteinDistance(a, b) }
+    static func levenshtein<Element: Equatable>(_ a: [Element], _ b: [Element]) -> Int {
+        OCRService.levenshteinDistance(a, b)
+    }
 
-    static func cerDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) { OCRService.cerDetail(reference: reference, predicted: predicted) }
+    static func cerDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) { OCRService.cerDetail(reference: reference, predicted: predicted) }
 
-    static func werDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) { OCRService.werDetail(reference: reference, predicted: predicted) }
+    static func werDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) { OCRService.werDetail(reference: reference, predicted: predicted) }
 
-    static func cerStrictDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) { OCRService.cerStrictDetail(reference: reference, predicted: predicted) }
+    static func cerStrictDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) { OCRService.cerStrictDetail(reference: reference, predicted: predicted) }
 
-    static func werStrictDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) { OCRService.werStrictDetail(reference: reference, predicted: predicted) }
+    static func werStrictDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) { OCRService.werStrictDetail(reference: reference, predicted: predicted) }
 }

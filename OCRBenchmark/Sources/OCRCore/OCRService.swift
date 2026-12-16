@@ -1,8 +1,8 @@
 import Foundation
-import os
-import Vision
-import PDFKit
 import ImageIO
+import PDFKit
+import Vision
+import os
 
 // MARK: - OCR Result Model
 
@@ -20,7 +20,11 @@ public struct OCRItem: Codable, Sendable {
     /// that only have a filename, e.g. the HTTP server's temp files).
     public let sourcePath: String?
 
-    public init(filename: String, text: String, error: String?, duration: TimeInterval, loadMs: Double? = nil, visionMs: Double? = nil, queueWaitMs: Double? = nil, sourcePath: String? = nil) {
+    public init(
+        filename: String, text: String, error: String?, duration: TimeInterval,
+        loadMs: Double? = nil, visionMs: Double? = nil, queueWaitMs: Double? = nil,
+        sourcePath: String? = nil
+    ) {
         self.filename = filename
         self.text = text
         self.error = error
@@ -56,7 +60,11 @@ public struct OCRDetailedItem: Codable, Sendable {
     /// retry matching instead of filenames (which collide across directories).
     public let sourcePath: String?
 
-    public init(filename: String, text: String, error: String?, duration: TimeInterval, meanConfidence: Double?, minConfidence: Double? = nil, p10Confidence: Double? = nil, lowConfidenceRatio: Double? = nil, sourcePath: String? = nil) {
+    public init(
+        filename: String, text: String, error: String?, duration: TimeInterval,
+        meanConfidence: Double?, minConfidence: Double? = nil, p10Confidence: Double? = nil,
+        lowConfidenceRatio: Double? = nil, sourcePath: String? = nil
+    ) {
         self.filename = filename
         self.text = text
         self.error = error
@@ -75,7 +83,7 @@ public struct OCRDetailedItem: Codable, Sendable {
 public struct OCRBlock: Codable, Sendable {
     public let text: String
     public let confidence: Double
-    public let rect: [Double]   // normalized [x, y, width, height] (bottom-left)
+    public let rect: [Double]  // normalized [x, y, width, height] (bottom-left)
 
     public init(text: String, confidence: Double, rect: [Double]) {
         self.text = text
@@ -93,7 +101,10 @@ public struct OCRStructuredItem: Codable, Sendable {
     public let confidence: Double?
     public let blocks: [OCRBlock]
 
-    public init(filename: String, text: String, error: String?, duration: TimeInterval, confidence: Double?, blocks: [OCRBlock]) {
+    public init(
+        filename: String, text: String, error: String?, duration: TimeInterval, confidence: Double?,
+        blocks: [OCRBlock]
+    ) {
         self.filename = filename
         self.text = text
         self.error = error
@@ -111,7 +122,7 @@ public struct OCRConfiguration: Sendable {
 
     /// Explicit recognition languages (order = priority)
     public var recognitionLanguages: [Locale.Language] = [
-        Locale.Language(identifier: "en-US"),
+        Locale.Language(identifier: "en-US")
     ]
 
     /// Enable language correction (dictionary-based post-processing)
@@ -310,7 +321,9 @@ public enum OCRService {
     /// Clamp a requested concurrency into the safe band [1, ceiling] for the
     /// given policy. The benchmark needs to sweep beyond the production-safe
     /// ceiling to find the real optimum; production keeps a conservative cap.
-    public static func clampedConcurrency(_ requested: Int, policy: ConcurrencyPolicy = .benchmark(maxConcurrent: 16)) -> Int {
+    public static func clampedConcurrency(
+        _ requested: Int, policy: ConcurrencyPolicy = .benchmark(maxConcurrent: 16)
+    ) -> Int {
         min(max(requested, 1), policy.ceiling)
     }
 
@@ -333,11 +346,13 @@ public enum OCRService {
     /// decodable failures. Used by the resolution sweep.
     public static func resizedImageData(at url: URL, maxPixelSide: Int) -> Data? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: maxPixelSide,
-              ] as CFDictionary)
+            let image = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxPixelSide,
+                ] as CFDictionary)
         else { return nil }
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
@@ -352,7 +367,9 @@ public enum OCRService {
             .joined(separator: " ")
     }
 
-    public static func levenshteinDistance<Element: Equatable>(_ a: [Element], _ b: [Element]) -> Int {
+    public static func levenshteinDistance<Element: Equatable>(_ a: [Element], _ b: [Element])
+        -> Int
+    {
         guard !a.isEmpty else { return b.count }
         guard !b.isEmpty else { return a.count }
         var prev = Array(0...b.count)
@@ -368,7 +385,9 @@ public enum OCRService {
         return prev[b.count]
     }
 
-    public static func cerDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) {
+    public static func cerDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) {
         let r = Array(normalizeText(reference))
         let p = Array(normalizeText(predicted))
         guard !r.isEmpty else { return (p.isEmpty ? 0 : 1, p.count, 0) }
@@ -376,7 +395,9 @@ public enum OCRService {
         return (Double(dist) / Double(r.count), dist, r.count)
     }
 
-    public static func werDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) {
+    public static func werDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) {
         let r = normalizeText(reference).split(separator: " ").map(String.init)
         let p = normalizeText(predicted).split(separator: " ").map(String.init)
         guard !r.isEmpty else { return (p.isEmpty ? 0 : 1, p.count, 0) }
@@ -387,7 +408,9 @@ public enum OCRService {
     /// Strict character-level CER — case-, whitespace-, and punctuation-sensitive.
     /// Reported alongside the normalized metrics so punctuation/case regressions
     /// can't hide behind normalization.
-    public static func cerStrictDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) {
+    public static func cerStrictDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) {
         let r = Array(reference)
         let p = Array(predicted)
         guard !r.isEmpty else { return (p.isEmpty ? 0 : 1, p.count, 0) }
@@ -396,7 +419,9 @@ public enum OCRService {
     }
 
     /// Strict word-level WER — no case or whitespace normalization.
-    public static func werStrictDetail(reference: String, predicted: String) -> (rate: Double, dist: Int, refCount: Int) {
+    public static func werStrictDetail(reference: String, predicted: String) -> (
+        rate: Double, dist: Int, refCount: Int
+    ) {
         let r = reference.split(separator: " ").map(String.init)
         let p = predicted.split(separator: " ").map(String.init)
         guard !r.isEmpty else { return (p.isEmpty ? 0 : 1, p.count, 0) }
@@ -416,7 +441,8 @@ public enum OCRService {
     /// resolve the page-indexed reference convention `foo.page-NNN.txt`.
     public static func pageNumber(from filename: String) -> Int? {
         guard let range = filename.range(of: " (page "),
-              let close = filename[range.upperBound...].firstIndex(of: ")") else { return nil }
+            let close = filename[range.upperBound...].firstIndex(of: ")")
+        else { return nil }
         return Int(filename[range.upperBound..<close])
     }
 
@@ -428,7 +454,10 @@ public enum OCRService {
 
     /// Adaptive retry decision. Mean confidence alone can hide a catastrophic
     /// block, so min/low-ratio also force a retry.
-    public static func shouldRetry(textIsEmpty: Bool, meanConfidence: Double?, minConfidence: Double?, lowConfidenceRatio: Double?, threshold: Double) -> (retry: Bool, reason: String?) {
+    public static func shouldRetry(
+        textIsEmpty: Bool, meanConfidence: Double?, minConfidence: Double?,
+        lowConfidenceRatio: Double?, threshold: Double
+    ) -> (retry: Bool, reason: String?) {
         if textIsEmpty { return (true, "empty_text") }
         if let min = minConfidence, min < 0.4 { return (true, "min_confidence") }
         if let low = lowConfidenceRatio, low > 0.25 { return (true, "low_ratio") }
@@ -438,7 +467,9 @@ public enum OCRService {
 
     /// Convert a Vision normalized rect (bottom-left origin) to a top-left
     /// bitmap pixel rect for cropping.
-    public static func bitmapRect(fromNormalized rect: [Double], imageWidth: Int, imageHeight: Int) -> (x: Double, y: Double, width: Double, height: Double)? {
+    public static func bitmapRect(fromNormalized rect: [Double], imageWidth: Int, imageHeight: Int)
+        -> (x: Double, y: Double, width: Double, height: Double)?
+    {
         guard rect.count == 4 else { return nil }
         let x = rect[0] * Double(imageWidth)
         let w = rect[2] * Double(imageWidth)
@@ -463,7 +494,8 @@ public enum OCRService {
     ) async -> [OCRItem] {
         var cfg = config
         if fast { cfg.recognitionLevel = .fast }
-        return await runBatch(paths: paths, config: cfg, onProgress: onProgress) { path, index, config in
+        return await runBatch(paths: paths, config: cfg, onProgress: onProgress) {
+            path, index, config in
             await processPath(path, index: index, config: config)
         }
     }
@@ -509,7 +541,10 @@ public enum OCRService {
 
     /// Sequential version — processes one file at a time. Useful as a
     /// baseline for benchmarking the speedup from parallel processing.
-    public static func recognizeTextSequential(paths: [String], fast: Bool = false, config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRItem] {
+    public static func recognizeTextSequential(
+        paths: [String], fast: Bool = false, config: OCRConfiguration = .default,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async -> [OCRItem] {
         var cfg = config
         if fast { cfg.recognitionLevel = .fast }
         var results: [OCRItem] = []
@@ -526,8 +561,12 @@ public enum OCRService {
     /// text observations. Unlike `recognizeText`, this always uses the
     /// `RecognizeTextRequest` path so per-observation confidence is available
     /// (the macOS 26 `RecognizeDocumentsRequest` path doesn't expose it).
-    public static func recognizeTextDetailed(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRDetailedItem] {
-        await runBatch(paths: paths, config: config, onProgress: onProgress) { path, index, config in
+    public static func recognizeTextDetailed(
+        paths: [String], config: OCRConfiguration = .default,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async -> [OCRDetailedItem] {
+        await runBatch(paths: paths, config: config, onProgress: onProgress) {
+            path, index, config in
             await processPathDetailed(path, index: index, config: config)
         }
     }
@@ -548,7 +587,8 @@ public enum OCRService {
         fastConfig.recognitionLevel = .fast
         fastConfig.enhanceSmallText = false
 
-        let fastItems = await recognizeTextDetailed(paths: paths, config: fastConfig, onProgress: onProgress)
+        let fastItems = await recognizeTextDetailed(
+            paths: paths, config: fastConfig, onProgress: onProgress)
 
         var retryPaths = Set<String>()
         for item in fastItems {
@@ -589,7 +629,9 @@ public enum OCRService {
         )
     }
 
-    private static func processPathDetailed(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, [OCRDetailedItem]) {
+    private static func processPathDetailed(_ path: String, index: Int, config: OCRConfiguration)
+        async -> (Int, [OCRDetailedItem])
+    {
         let url = URL(fileURLWithPath: path)
         if url.pathExtension.lowercased() == "pdf" {
             return (index, await processPDFDetailed(url, config: config))
@@ -598,11 +640,18 @@ public enum OCRService {
         return (index, [single.1])
     }
 
-    private static func processOneDetailed(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRDetailedItem) {
+    private static func processOneDetailed(_ path: String, index: Int, config: OCRConfiguration)
+        async -> (Int, OCRDetailedItem)
+    {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
         if Task.isCancelled {
-            return (index, OCRDetailedItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, meanConfidence: nil, sourcePath: path))
+            return (
+                index,
+                OCRDetailedItem(
+                    filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0,
+                    meanConfidence: nil, sourcePath: path)
+            )
         }
 
         let imageData: Data
@@ -610,7 +659,12 @@ public enum OCRService {
             imageData = try autoreleasepool { try Data(contentsOf: url) }
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRDetailedItem(filename: url.lastPathComponent, text: "", error: "Could not load image", duration: elapsed, meanConfidence: nil, sourcePath: path))
+            return (
+                index,
+                OCRDetailedItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load image",
+                    duration: elapsed, meanConfidence: nil, sourcePath: path)
+            )
         }
         let bounded = boundedImageData(imageData)
 
@@ -620,10 +674,21 @@ public enum OCRService {
         do {
             let (text, stats) = try await recognizeTextWithConfidence(in: bounded, config: config)
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRDetailedItem(filename: url.lastPathComponent, text: text, error: nil, duration: elapsed, meanConfidence: stats.mean, minConfidence: stats.min, p10Confidence: stats.p10, lowConfidenceRatio: stats.lowRatio, sourcePath: path))
+            return (
+                index,
+                OCRDetailedItem(
+                    filename: url.lastPathComponent, text: text, error: nil, duration: elapsed,
+                    meanConfidence: stats.mean, minConfidence: stats.min, p10Confidence: stats.p10,
+                    lowConfidenceRatio: stats.lowRatio, sourcePath: path)
+            )
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRDetailedItem(filename: url.lastPathComponent, text: "", error: error.localizedDescription, duration: elapsed, meanConfidence: nil, sourcePath: path))
+            return (
+                index,
+                OCRDetailedItem(
+                    filename: url.lastPathComponent, text: "", error: error.localizedDescription,
+                    duration: elapsed, meanConfidence: nil, sourcePath: path)
+            )
         }
     }
 
@@ -635,7 +700,9 @@ public enum OCRService {
         request.recognitionLevel = config.recognitionLevel
         request.usesLanguageCorrection = config.usesLanguageCorrection
         request.automaticallyDetectsLanguage = config.automaticallyDetectsLanguage
-        if !config.recognitionLanguages.isEmpty { request.recognitionLanguages = config.recognitionLanguages }
+        if !config.recognitionLanguages.isEmpty {
+            request.recognitionLanguages = config.recognitionLanguages
+        }
         if !config.customWords.isEmpty { request.customWords = config.customWords }
         return request
     }
@@ -643,7 +710,9 @@ public enum OCRService {
     /// Probe path: always uses `RecognizeTextRequest` and returns the
     /// reconstructed text plus confidence statistics of the non-empty
     /// observations.
-    private static func recognizeTextWithConfidence(in data: Data, config: OCRConfiguration) async throws -> (String, ConfidenceStats) {
+    private static func recognizeTextWithConfidence(in data: Data, config: OCRConfiguration)
+        async throws -> (String, ConfidenceStats)
+    {
         let request = makeTextRequest(config: config)
         let observations = try await request.perform(on: data)
         let result = reconstructParagraphsWithConfidence(from: observations)
@@ -651,7 +720,9 @@ public enum OCRService {
     }
 
     /// Dispatch a single path to image or PDF processing based on extension.
-    private static func processPath(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, [OCRItem]) {
+    private static func processPath(_ path: String, index: Int, config: OCRConfiguration) async -> (
+        Int, [OCRItem]
+    ) {
         let url = URL(fileURLWithPath: path)
         if url.pathExtension.lowercased() == "pdf" {
             return (index, await processPDF(url, config: config))
@@ -660,11 +731,18 @@ public enum OCRService {
         return (index, [single.1])
     }
 
-    private static func processOne(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRItem) {
+    private static func processOne(_ path: String, index: Int, config: OCRConfiguration) async -> (
+        Int, OCRItem
+    ) {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
         if Task.isCancelled {
-            return (index, OCRItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, sourcePath: path))
+            return (
+                index,
+                OCRItem(
+                    filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0,
+                    sourcePath: path)
+            )
         }
 
         let loadStart = CFAbsoluteTimeGetCurrent()
@@ -673,7 +751,12 @@ public enum OCRService {
             imageData = try autoreleasepool { try Data(contentsOf: url) }
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRItem(filename: url.lastPathComponent, text: "", error: "Could not load image", duration: elapsed, sourcePath: path))
+            return (
+                index,
+                OCRItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load image",
+                    duration: elapsed, sourcePath: path)
+            )
         }
         let loadMs = (CFAbsoluteTimeGetCurrent() - loadStart) * 1000
         // Enforce the decoded-pixel budget before Vision ever sees the bitmap:
@@ -693,10 +776,20 @@ public enum OCRService {
             let text = try await recognizeText(in: bounded, config: config)
             let visionMs = (CFAbsoluteTimeGetCurrent() - visionStart) * 1000
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRItem(filename: url.lastPathComponent, text: text, error: nil, duration: elapsed, loadMs: loadMs, visionMs: visionMs, queueWaitMs: queueWaitMs, sourcePath: path))
+            return (
+                index,
+                OCRItem(
+                    filename: url.lastPathComponent, text: text, error: nil, duration: elapsed,
+                    loadMs: loadMs, visionMs: visionMs, queueWaitMs: queueWaitMs, sourcePath: path)
+            )
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRItem(filename: url.lastPathComponent, text: "", error: error.localizedDescription, duration: elapsed, loadMs: loadMs, queueWaitMs: queueWaitMs, sourcePath: path))
+            return (
+                index,
+                OCRItem(
+                    filename: url.lastPathComponent, text: "", error: error.localizedDescription,
+                    duration: elapsed, loadMs: loadMs, queueWaitMs: queueWaitMs, sourcePath: path)
+            )
         }
     }
 
@@ -704,16 +797,22 @@ public enum OCRService {
     /// macOS 26+ uses `RecognizeDocumentsRequest` (native paragraph/table/list
     /// layout); older systems use `RecognizeTextRequest` + bounding-box
     /// paragraph reconstruction. Fast mode always uses the legacy `.fast` path.
-    private static func recognizeText(in data: Data, config: OCRConfiguration) async throws -> String {
+    private static func recognizeText(in data: Data, config: OCRConfiguration) async throws
+        -> String
+    {
         if #available(macOS 26.0, *), config.recognitionLevel != .fast, !config.forceLegacyEngine {
             do {
                 var request = RecognizeDocumentsRequest()
                 var opts = request.textRecognitionOptions
-                if !config.recognitionLanguages.isEmpty { opts.recognitionLanguages = config.recognitionLanguages }
+                if !config.recognitionLanguages.isEmpty {
+                    opts.recognitionLanguages = config.recognitionLanguages
+                }
                 opts.automaticallyDetectLanguage = config.automaticallyDetectsLanguage
                 opts.useLanguageCorrection = config.usesLanguageCorrection
                 if !config.customWords.isEmpty { opts.customWords = config.customWords }
-                if config.minimumTextHeight > 0 { opts.minimumTextHeightFraction = config.minimumTextHeight }
+                if config.minimumTextHeight > 0 {
+                    opts.minimumTextHeightFraction = config.minimumTextHeight
+                }
                 request.textRecognitionOptions = opts
                 let observations = try await request.perform(on: data)
                 if let doc = observations.first?.document, !doc.text.transcript.isEmpty {
@@ -770,7 +869,11 @@ public enum OCRService {
     /// documented hardware budget.)
     private static func processPDF(_ url: URL, config: OCRConfiguration) async -> [OCRItem] {
         guard let doc = PDFDocument(url: url) else {
-            return [OCRItem(filename: url.lastPathComponent, text: "", error: "Could not load PDF", duration: 0)]
+            return [
+                OCRItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load PDF",
+                    duration: 0)
+            ]
         }
 
         var items: [OCRItem] = []
@@ -787,7 +890,10 @@ public enum OCRService {
                 pngData = try renderPDFPage(doc, pageIndex: pageIndex)
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, sourcePath: url.path))
+                items.append(
+                    OCRItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, sourcePath: url.path))
                 continue
             }
 
@@ -799,19 +905,31 @@ public enum OCRService {
             do {
                 let text = try await recognizeText(in: pngData, config: config)
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRItem(filename: pageName, text: text, error: nil, duration: elapsed, queueWaitMs: queueWaitMs, sourcePath: url.path))
+                items.append(
+                    OCRItem(
+                        filename: pageName, text: text, error: nil, duration: elapsed,
+                        queueWaitMs: queueWaitMs, sourcePath: url.path))
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, queueWaitMs: queueWaitMs, sourcePath: url.path))
+                items.append(
+                    OCRItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, queueWaitMs: queueWaitMs, sourcePath: url.path))
             }
         }
 
         return items
     }
 
-    private static func processPDFDetailed(_ url: URL, config: OCRConfiguration) async -> [OCRDetailedItem] {
+    private static func processPDFDetailed(_ url: URL, config: OCRConfiguration) async
+        -> [OCRDetailedItem]
+    {
         guard let doc = PDFDocument(url: url) else {
-            return [OCRDetailedItem(filename: url.lastPathComponent, text: "", error: "Could not load PDF", duration: 0, meanConfidence: nil)]
+            return [
+                OCRDetailedItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load PDF",
+                    duration: 0, meanConfidence: nil)
+            ]
         }
 
         var items: [OCRDetailedItem] = []
@@ -828,7 +946,10 @@ public enum OCRService {
                 pngData = try renderPDFPage(doc, pageIndex: pageIndex)
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRDetailedItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, meanConfidence: nil, sourcePath: url.path))
+                items.append(
+                    OCRDetailedItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, meanConfidence: nil, sourcePath: url.path))
                 continue
             }
 
@@ -836,12 +957,21 @@ public enum OCRService {
             defer { visionGate.release() }
 
             do {
-                let (text, stats) = try await recognizeTextWithConfidence(in: pngData, config: config)
+                let (text, stats) = try await recognizeTextWithConfidence(
+                    in: pngData, config: config)
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRDetailedItem(filename: pageName, text: text, error: nil, duration: elapsed, meanConfidence: stats.mean, minConfidence: stats.min, p10Confidence: stats.p10, lowConfidenceRatio: stats.lowRatio, sourcePath: url.path))
+                items.append(
+                    OCRDetailedItem(
+                        filename: pageName, text: text, error: nil, duration: elapsed,
+                        meanConfidence: stats.mean, minConfidence: stats.min,
+                        p10Confidence: stats.p10, lowConfidenceRatio: stats.lowRatio,
+                        sourcePath: url.path))
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRDetailedItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, meanConfidence: nil, sourcePath: url.path))
+                items.append(
+                    OCRDetailedItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, meanConfidence: nil, sourcePath: url.path))
             }
         }
 
@@ -853,16 +983,21 @@ public enum OCRService {
     private static func renderPDFPage(_ doc: PDFDocument, pageIndex: Int) throws -> Data {
         try autoreleasepool {
             guard let page = doc.page(at: pageIndex) else {
-                throw NSError(domain: "OCR", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing page \(pageIndex + 1)"])
+                throw NSError(
+                    domain: "OCR", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Missing page \(pageIndex + 1)"])
             }
             let bounds = page.bounds(for: .mediaBox)
             let scale = renderScale(for: bounds)
             let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
             let thumbnail = page.thumbnail(of: size, for: .mediaBox)
             guard let cgImage = thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                  let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
+                let data = NSBitmapImageRep(cgImage: cgImage).representation(
+                    using: .png, properties: [:])
             else {
-                throw NSError(domain: "OCR", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not render page \(pageIndex + 1)"])
+                throw NSError(
+                    domain: "OCR", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Could not render page \(pageIndex + 1)"])
             }
             return data
         }
@@ -874,22 +1009,28 @@ public enum OCRService {
     /// the longest rendered side never exceeds `maxPixelSide` (~4096px).
     /// PDF page bounds are in 72-pt-per-inch points.
     public static func renderScale(for bounds: CGRect, maxPixelSide: CGFloat = 4096) -> CGFloat {
-        let dpi = CGFloat(200) / 72   // 200 DPI target
+        let dpi = CGFloat(200) / 72  // 200 DPI target
         let longestSide = max(bounds.width, bounds.height)
         let scaled = longestSide * dpi
         if scaled <= maxPixelSide { return dpi }
         return maxPixelSide / longestSide
     }
 
-    private static func reconstructParagraphs(from observations: [RecognizedTextObservation]) -> String {
+    private static func reconstructParagraphs(from observations: [RecognizedTextObservation])
+        -> String
+    {
         reconstructParagraphsWithConfidence(from: observations).text
     }
 
     /// Same layout reconstruction as `reconstructParagraphs`, additionally
     /// returning the mean confidence of the recognized text observations.
-    private static func reconstructParagraphsWithConfidence(from observations: [RecognizedTextObservation]) -> (text: String, stats: ConfidenceStats) {
+    private static func reconstructParagraphsWithConfidence(
+        from observations: [RecognizedTextObservation]
+    ) -> (text: String, stats: ConfidenceStats) {
         let lines = observations.compactMap { obs -> LayoutLine? in
-            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else { return nil }
+            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else {
+                return nil
+            }
             let box = obs.boundingBox
             return LayoutLine(
                 text: candidate.string,
@@ -927,10 +1068,12 @@ public enum OCRService {
     static func reconstructLayout(lines: [LayoutLine]) -> (text: String, stats: ConfidenceStats) {
         let confidences = lines.compactMap { $0.confidence.map(Double.init) }
         let stats = ConfidenceStats(
-            mean: confidences.isEmpty ? nil : confidences.reduce(0.0, +) / Double(confidences.count),
+            mean: confidences.isEmpty
+                ? nil : confidences.reduce(0.0, +) / Double(confidences.count),
             min: confidences.min(),
             p10: percentile(confidences, 0.10),
-            lowRatio: confidences.isEmpty ? nil : Double(confidences.filter { $0 < 0.5 }.count) / Double(confidences.count)
+            lowRatio: confidences.isEmpty
+                ? nil : Double(confidences.filter { $0 < 0.5 }.count) / Double(confidences.count)
         )
         guard !lines.isEmpty else { return ("", stats) }
         return (reconstructColumns(lines: lines, depth: 0), stats)
@@ -948,7 +1091,9 @@ public enum OCRService {
         let minCenterY = columnLines.map(\.centerY).min() ?? 0
         let above = columns.spanning.filter { $0.centerY > maxCenterY }
         let below = columns.spanning.filter { $0.centerY < minCenterY }
-        let middle = columns.spanning.filter { $0.centerY >= minCenterY && $0.centerY <= maxCenterY }
+        let middle = columns.spanning.filter {
+            $0.centerY >= minCenterY && $0.centerY <= maxCenterY
+        }
 
         let parts = [
             singleColumnText(lines: above),
@@ -964,7 +1109,9 @@ public enum OCRService {
     /// when both sides hold a meaningful share of lines and at most a few
     /// lines cross it (full-width titles/headers). Widest wins; ties prefer
     /// fewer crossings.
-    private static func detectColumns(lines: [LayoutLine]) -> (left: [LayoutLine], right: [LayoutLine], spanning: [LayoutLine])? {
+    private static func detectColumns(lines: [LayoutLine]) -> (
+        left: [LayoutLine], right: [LayoutLine], spanning: [LayoutLine]
+    )? {
         guard lines.count >= 4 else { return nil }
         let minX = lines.map(\.x).min() ?? 0
         let maxX = lines.map(\.right).max() ?? 0
@@ -972,15 +1119,23 @@ public enum OCRService {
         guard spanWidth > 0 else { return nil }
 
         var edgeSet = Set<Double>()
-        for line in lines { edgeSet.insert(line.x); edgeSet.insert(line.right) }
+        for line in lines {
+            edgeSet.insert(line.x)
+            edgeSet.insert(line.right)
+        }
         let edges = edgeSet.sorted()
         guard edges.count >= 2 else { return nil }
 
         let maxCrossing = max(2, lines.count / 10)
-        var best: (width: Double, crossings: Int, left: [LayoutLine], right: [LayoutLine], spanning: [LayoutLine])?
+        var best:
+            (
+                width: Double, crossings: Int, left: [LayoutLine], right: [LayoutLine],
+                spanning: [LayoutLine]
+            )?
 
         for i in 0..<(edges.count - 1) {
-            let s = edges[i], e = edges[i + 1]
+            let s = edges[i]
+            let e = edges[i + 1]
             let width = e - s
             guard width >= 0.02 * spanWidth else { continue }
             // Keep the gutter away from the margins (avoids treating a
@@ -988,7 +1143,9 @@ public enum OCRService {
             let mid = (s + e) / 2
             guard mid > minX + 0.08 * spanWidth, mid < maxX - 0.08 * spanWidth else { continue }
 
-            var left: [LayoutLine] = [], right: [LayoutLine] = [], spanning: [LayoutLine] = []
+            var left: [LayoutLine] = []
+            var right: [LayoutLine] = []
+            var spanning: [LayoutLine] = []
             for line in lines {
                 if line.right <= s + 1e-9 {
                     left.append(line)
@@ -999,9 +1156,9 @@ public enum OCRService {
                 }
             }
             guard spanning.count <= maxCrossing,
-                  left.count >= 2, right.count >= 2,
-                  Double(left.count) >= 0.15 * Double(lines.count),
-                  Double(right.count) >= 0.15 * Double(lines.count)
+                left.count >= 2, right.count >= 2,
+                Double(left.count) >= 0.15 * Double(lines.count),
+                Double(right.count) >= 0.15 * Double(lines.count)
             else { continue }
 
             // Column-fill guard: paragraph columns are *filled* — most lines
@@ -1014,8 +1171,11 @@ public enum OCRService {
             let rightMaxX = right.map(\.right).max() ?? e
             let leftColWidth = max(s - leftMinX, 0)
             let rightColWidth = max(rightMaxX - e, 0)
-            let leftFill = Double(left.filter { $0.right >= s - 0.3 * leftColWidth }.count) / Double(left.count)
-            let rightFill = Double(right.filter { $0.x <= e + 0.3 * rightColWidth }.count) / Double(right.count)
+            let leftFill =
+                Double(left.filter { $0.right >= s - 0.3 * leftColWidth }.count)
+                / Double(left.count)
+            let rightFill =
+                Double(right.filter { $0.x <= e + 0.3 * rightColWidth }.count) / Double(right.count)
             // Strictly-above-half on both sides: a false split shreds row-wise
             // documents (receipts/tables), while a missed split only loses
             // the ordering improvement — bias toward not splitting.
@@ -1023,7 +1183,8 @@ public enum OCRService {
 
             let isBetter: Bool
             if let current = best {
-                isBetter = width > current.width
+                isBetter =
+                    width > current.width
                     || (width == current.width && spanning.count < current.crossings)
             } else {
                 isBetter = true
@@ -1085,13 +1246,19 @@ public enum OCRService {
 
     // MARK: - Structured recognition (agent API)
 
-    public static func recognizeTextStructured(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRStructuredItem] {
-        await runBatch(paths: paths, config: config, onProgress: onProgress) { path, index, config in
+    public static func recognizeTextStructured(
+        paths: [String], config: OCRConfiguration = .default,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async -> [OCRStructuredItem] {
+        await runBatch(paths: paths, config: config, onProgress: onProgress) {
+            path, index, config in
             await processPathStructured(path, index: index, config: config)
         }
     }
 
-    private static func processPathStructured(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, [OCRStructuredItem]) {
+    private static func processPathStructured(_ path: String, index: Int, config: OCRConfiguration)
+        async -> (Int, [OCRStructuredItem])
+    {
         let url = URL(fileURLWithPath: path)
         if url.pathExtension.lowercased() == "pdf" {
             return (index, await processPDFStructured(url, config: config))
@@ -1100,18 +1267,30 @@ public enum OCRService {
         return (index, [single.1])
     }
 
-    private static func processOneStructured(_ path: String, index: Int, config: OCRConfiguration) async -> (Int, OCRStructuredItem) {
+    private static func processOneStructured(_ path: String, index: Int, config: OCRConfiguration)
+        async -> (Int, OCRStructuredItem)
+    {
         let url = URL(fileURLWithPath: path)
         let start = CFAbsoluteTimeGetCurrent()
         if Task.isCancelled {
-            return (index, OCRStructuredItem(filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0, confidence: nil, blocks: []))
+            return (
+                index,
+                OCRStructuredItem(
+                    filename: url.lastPathComponent, text: "", error: "Cancelled", duration: 0,
+                    confidence: nil, blocks: [])
+            )
         }
         let imageData: Data
         do {
             imageData = try autoreleasepool { try Data(contentsOf: url) }
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRStructuredItem(filename: url.lastPathComponent, text: "", error: "Could not load image", duration: elapsed, confidence: nil, blocks: []))
+            return (
+                index,
+                OCRStructuredItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load image",
+                    duration: elapsed, confidence: nil, blocks: [])
+            )
         }
         let bounded = boundedImageData(imageData)
 
@@ -1121,37 +1300,63 @@ public enum OCRService {
         do {
             let result = try await recognizeStructured(in: bounded, config: config)
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRStructuredItem(filename: url.lastPathComponent, text: result.text, error: nil, duration: elapsed, confidence: result.confidence, blocks: result.blocks))
+            return (
+                index,
+                OCRStructuredItem(
+                    filename: url.lastPathComponent, text: result.text, error: nil,
+                    duration: elapsed, confidence: result.confidence, blocks: result.blocks)
+            )
         } catch {
             let elapsed = CFAbsoluteTimeGetCurrent() - start
-            return (index, OCRStructuredItem(filename: url.lastPathComponent, text: "", error: error.localizedDescription, duration: elapsed, confidence: nil, blocks: []))
+            return (
+                index,
+                OCRStructuredItem(
+                    filename: url.lastPathComponent, text: "", error: error.localizedDescription,
+                    duration: elapsed, confidence: nil, blocks: [])
+            )
         }
     }
 
-    private static func recognizeStructured(in data: Data, config: OCRConfiguration) async throws -> (text: String, confidence: Double?, blocks: [OCRBlock]) {
+    private static func recognizeStructured(in data: Data, config: OCRConfiguration) async throws
+        -> (text: String, confidence: Double?, blocks: [OCRBlock])
+    {
         let core = try await recognizeStructuredCore(in: data, config: config)
         guard config.enhanceSmallText else { return core }
         let enhanced = await enhanceSmallText(blocks: core.blocks, in: data, config: config)
         return (reconstructParagraphs(fromBlocks: enhanced), meanConfidence(enhanced), enhanced)
     }
 
-    private static func recognizeStructuredCore(in data: Data, config: OCRConfiguration) async throws -> (text: String, confidence: Double?, blocks: [OCRBlock]) {
+    private static func recognizeStructuredCore(in data: Data, config: OCRConfiguration)
+        async throws -> (text: String, confidence: Double?, blocks: [OCRBlock])
+    {
         let request = makeTextRequest(config: config)
         let observations = try await request.perform(on: data)
         let reconstruction = reconstructParagraphsWithConfidence(from: observations)
         let blocks = observations.compactMap { obs -> OCRBlock? in
-            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else { return nil }
+            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else {
+                return nil
+            }
             let box = obs.boundingBox
-            return OCRBlock(text: candidate.string,
-                            confidence: Double(candidate.confidence),
-                            rect: [Double(box.origin.x), Double(box.origin.y), Double(box.width), Double(box.height)])
+            return OCRBlock(
+                text: candidate.string,
+                confidence: Double(candidate.confidence),
+                rect: [
+                    Double(box.origin.x), Double(box.origin.y), Double(box.width),
+                    Double(box.height),
+                ])
         }
         return (reconstruction.text, reconstruction.stats.mean, blocks)
     }
 
-    private static func processPDFStructured(_ url: URL, config: OCRConfiguration) async -> [OCRStructuredItem] {
+    private static func processPDFStructured(_ url: URL, config: OCRConfiguration) async
+        -> [OCRStructuredItem]
+    {
         guard let doc = PDFDocument(url: url) else {
-            return [OCRStructuredItem(filename: url.lastPathComponent, text: "", error: "Could not load PDF", duration: 0, confidence: nil, blocks: [])]
+            return [
+                OCRStructuredItem(
+                    filename: url.lastPathComponent, text: "", error: "Could not load PDF",
+                    duration: 0, confidence: nil, blocks: [])
+            ]
         }
         var items: [OCRStructuredItem] = []
         items.reserveCapacity(doc.pageCount)
@@ -1165,7 +1370,10 @@ public enum OCRService {
                 pngData = try renderPDFPage(doc, pageIndex: pageIndex)
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRStructuredItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, confidence: nil, blocks: []))
+                items.append(
+                    OCRStructuredItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, confidence: nil, blocks: []))
                 continue
             }
             await visionGate.acquire()
@@ -1173,10 +1381,16 @@ public enum OCRService {
             do {
                 let result = try await recognizeStructured(in: pngData, config: config)
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRStructuredItem(filename: pageName, text: result.text, error: nil, duration: elapsed, confidence: result.confidence, blocks: result.blocks))
+                items.append(
+                    OCRStructuredItem(
+                        filename: pageName, text: result.text, error: nil, duration: elapsed,
+                        confidence: result.confidence, blocks: result.blocks))
             } catch {
                 let elapsed = CFAbsoluteTimeGetCurrent() - pageStart
-                items.append(OCRStructuredItem(filename: pageName, text: "", error: error.localizedDescription, duration: elapsed, confidence: nil, blocks: []))
+                items.append(
+                    OCRStructuredItem(
+                        filename: pageName, text: "", error: error.localizedDescription,
+                        duration: elapsed, confidence: nil, blocks: []))
             }
         }
         return items
@@ -1185,9 +1399,11 @@ public enum OCRService {
     // MARK: - Region-aware enhancement
 
     /// Re-OCR small-text blocks and recover uncovered text-like regions.
-    private static func enhanceSmallText(blocks: [OCRBlock], in data: Data, config: OCRConfiguration) async -> [OCRBlock] {
+    private static func enhanceSmallText(
+        blocks: [OCRBlock], in data: Data, config: OCRConfiguration
+    ) async -> [OCRBlock] {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { return blocks }
 
         let imageW = CGFloat(image.width)
@@ -1195,14 +1411,20 @@ public enum OCRService {
         guard imageW > 0, imageH > 0 else { return blocks }
 
         var baseConfig = config
-        baseConfig.enhanceSmallText = false   // avoid recursion on crops
+        baseConfig.enhanceSmallText = false  // avoid recursion on crops
 
         var result: [OCRBlock] = []
         for block in blocks {
-            guard block.rect.count == 4 else { result.append(block); continue }
+            guard block.rect.count == 4 else {
+                result.append(block)
+                continue
+            }
 
             let normH = CGFloat(block.rect[3])
-            guard normH < CGFloat(config.minBlockTextHeight) else { result.append(block); continue }
+            guard normH < CGFloat(config.minBlockTextHeight) else {
+                result.append(block)
+                continue
+            }
 
             let x = CGFloat(block.rect[0]) * imageW
             let w = CGFloat(block.rect[2]) * imageW
@@ -1213,15 +1435,24 @@ public enum OCRService {
                 .insetBy(dx: -pad, dy: -pad)
                 .intersection(CGRect(x: 0, y: 0, width: imageW, height: imageH))
             guard cropRect.width >= 4, cropRect.height >= 4,
-                  let crop = image.cropping(to: cropRect)
-            else { result.append(block); continue }
+                let crop = image.cropping(to: cropRect)
+            else {
+                result.append(block)
+                continue
+            }
 
-            guard let png = upscalePNG(crop, factor: config.enhanceUpscaleFactor) else { result.append(block); continue }
+            guard let png = upscalePNG(crop, factor: config.enhanceUpscaleFactor) else {
+                result.append(block)
+                continue
+            }
 
             do {
                 let core = try await recognizeStructuredCore(in: png, config: baseConfig)
-                if let newConfidence = core.confidence, newConfidence > block.confidence, !core.text.isEmpty {
-                    result.append(OCRBlock(text: core.text, confidence: newConfidence, rect: block.rect))
+                if let newConfidence = core.confidence, newConfidence > block.confidence,
+                    !core.text.isEmpty
+                {
+                    result.append(
+                        OCRBlock(text: core.text, confidence: newConfidence, rect: block.rect))
                 } else {
                     result.append(block)
                 }
@@ -1230,7 +1461,10 @@ public enum OCRService {
             }
         }
 
-        result.append(contentsOf: await recoverSuspiciousRegions(image: image, imageW: imageW, imageH: imageH, blocks: result, config: config, baseConfig: baseConfig))
+        result.append(
+            contentsOf: await recoverSuspiciousRegions(
+                image: image, imageW: imageW, imageH: imageH, blocks: result, config: config,
+                baseConfig: baseConfig))
         return result
     }
 
@@ -1238,12 +1472,14 @@ public enum OCRService {
         let scale = min(factor, CGFloat(4096) / CGFloat(max(crop.width, crop.height, 1)))
         let targetW = max(Int(CGFloat(crop.width) * scale), 1)
         let targetH = max(Int(CGFloat(crop.height) * scale), 1)
-        guard let ctx = CGContext(
-            data: nil, width: targetW, height: targetH,
-            bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
+        guard
+            let ctx = CGContext(
+                data: nil, width: targetW, height: targetH,
+                bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
         ctx.interpolationQuality = CGInterpolationQuality.high
         ctx.draw(crop, in: CGRect(origin: .zero, size: CGSize(width: targetW, height: targetH)))
         guard let scaled = ctx.makeImage() else { return nil }
@@ -1252,7 +1488,10 @@ public enum OCRService {
 
     /// Rank grid cells by text-likeness, OCR only the top `maxRecoveryRegions`,
     /// and return accepted blocks in global normalized coordinates.
-    private static func recoverSuspiciousRegions(image: CGImage, imageW: CGFloat, imageH: CGFloat, blocks: [OCRBlock], config: OCRConfiguration, baseConfig: OCRConfiguration) async -> [OCRBlock] {
+    private static func recoverSuspiciousRegions(
+        image: CGImage, imageW: CGFloat, imageH: CGFloat, blocks: [OCRBlock],
+        config: OCRConfiguration, baseConfig: OCRConfiguration
+    ) async -> [OCRBlock] {
         let cellSize: CGFloat = 256
         var candidates: [(rect: CGRect, ratio: Double)] = []
         let cols = Int(ceil(imageW / cellSize))
@@ -1260,10 +1499,17 @@ public enum OCRService {
 
         for row in 0..<rows {
             for col in 0..<cols {
-                let cellRect = CGRect(x: CGFloat(col) * cellSize, y: CGFloat(row) * cellSize, width: cellSize, height: cellSize)
-                    .intersection(CGRect(x: 0, y: 0, width: imageW, height: imageH))
+                let cellRect = CGRect(
+                    x: CGFloat(col) * cellSize, y: CGFloat(row) * cellSize, width: cellSize,
+                    height: cellSize
+                )
+                .intersection(CGRect(x: 0, y: 0, width: imageW, height: imageH))
                 guard cellRect.width >= 64, cellRect.height >= 64 else { continue }
-                if blocks.contains(where: { blockRectIntersects($0.rect, cellRect, imageW: imageW, imageH: imageH) }) { continue }
+                if blocks.contains(where: {
+                    blockRectIntersects($0.rect, cellRect, imageW: imageW, imageH: imageH)
+                }) {
+                    continue
+                }
 
                 let ratio = darkPixelRatio(image, in: cellRect)
                 guard ratio >= 0.03, ratio <= 0.6 else { continue }
@@ -1274,9 +1520,10 @@ public enum OCRService {
         let ranked = candidates.sorted { abs($0.ratio - 0.2) < abs($1.ratio - 0.2) }
         var recovered: [OCRBlock] = []
         for (cellRect, _) in ranked.prefix(max(config.maxRecoveryRegions, 1)) {
-            let padded = cellRect.insetBy(dx: -16, dy: -16).intersection(CGRect(x: 0, y: 0, width: imageW, height: imageH))
+            let padded = cellRect.insetBy(dx: -16, dy: -16).intersection(
+                CGRect(x: 0, y: 0, width: imageW, height: imageH))
             guard let crop = image.cropping(to: padded),
-                  let png = upscalePNG(crop, factor: config.enhanceUpscaleFactor)
+                let png = upscalePNG(crop, factor: config.enhanceUpscaleFactor)
             else { continue }
 
             let core: (text: String, confidence: Double?, blocks: [OCRBlock])
@@ -1284,7 +1531,7 @@ public enum OCRService {
                 core = try await recognizeStructuredCore(in: png, config: baseConfig)
             } catch { continue }
             guard !core.text.isEmpty, !core.blocks.isEmpty,
-                  let conf = core.confidence, conf >= 0.5
+                let conf = core.confidence, conf >= 0.5
             else { continue }
 
             for local in core.blocks where local.rect.count == 4 {
@@ -1292,13 +1539,18 @@ public enum OCRService {
                 let nY = (padded.origin.y + CGFloat(local.rect[1]) * padded.height) / imageH
                 let nW = CGFloat(local.rect[2]) * padded.width / imageW
                 let nH = CGFloat(local.rect[3]) * padded.height / imageH
-                recovered.append(OCRBlock(text: local.text, confidence: local.confidence, rect: [Double(nX), Double(nY), Double(nW), Double(nH)]))
+                recovered.append(
+                    OCRBlock(
+                        text: local.text, confidence: local.confidence,
+                        rect: [Double(nX), Double(nY), Double(nW), Double(nH)]))
             }
         }
         return recovered
     }
 
-    private static func blockRectIntersects(_ rect: [Double], _ cell: CGRect, imageW: CGFloat, imageH: CGFloat) -> Bool {
+    private static func blockRectIntersects(
+        _ rect: [Double], _ cell: CGRect, imageW: CGFloat, imageH: CGFloat
+    ) -> Bool {
         guard rect.count == 4 else { return false }
         let bx = CGFloat(rect[0]) * imageW
         let by = (1 - CGFloat(rect[1]) - CGFloat(rect[3])) * imageH
@@ -1310,10 +1562,14 @@ public enum OCRService {
     /// Fraction of pixels darker than mid-gray in a region.
     private static func darkPixelRatio(_ image: CGImage, in rect: CGRect) -> Double {
         guard let crop = image.cropping(to: rect) else { return 0 }
-        let w = crop.width, h = crop.height
+        let w = crop.width
+        let h = crop.height
         guard w > 0, h > 0 else { return 0 }
         var data = [UInt8](repeating: 0, count: w * h)
-        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        guard
+            let ctx = CGContext(
+                data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         else { return 0 }
         ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
         let dark = data.lazy.filter { $0 < 128 }.count
@@ -1345,37 +1601,44 @@ public enum OCRService {
     /// Downscale an image whose decoded pixel count exceeds the budget.
     private static func boundedImageData(_ data: Data) -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = props[kCGImagePropertyPixelWidth] as? Int,
-              let h = props[kCGImagePropertyPixelHeight] as? Int,
-              w > 0, h > 0, w * h > maxDecodedPixels
+            let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let w = props[kCGImagePropertyPixelWidth] as? Int,
+            let h = props[kCGImagePropertyPixelHeight] as? Int,
+            w > 0, h > 0, w * h > maxDecodedPixels
         else { return data }
         let maxSide = Int(sqrt(Double(maxDecodedPixels)))
-        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxSide,
-        ] as CFDictionary),
-        let png = NSBitmapImageRep(cgImage: thumb).representation(using: .png, properties: [:])
+        guard
+            let thumb = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxSide,
+                ] as CFDictionary),
+            let png = NSBitmapImageRep(cgImage: thumb).representation(using: .png, properties: [:])
         else { return data }
         return png
     }
 
     public static func collectImages(from directory: URL) -> [URL] {
         let imageExtensions: Set<String> = [
-            "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "heic", "webp", "pdf"
+            "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "heic", "webp", "pdf",
         ]
         var images: [URL] = []
 
-        guard let enumerator = FileManager.default.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return images }
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )
+        else { return images }
 
         for case let fileURL as URL in enumerator {
-            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                  values.isRegularFile == true
+            guard
+                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]
+                ),
+                values.isRegularFile == true
             else { continue }
 
             // Skip files over the 250MB ingest stability limit.
