@@ -60,6 +60,28 @@ locally). When set, `POST /ocr` requires one of:
 Missing/wrong tokens get `401 {"success":false,"error":"Unauthorized"}`.
 With no token configured the server keeps its LAN-trusted open default.
 
+---
+
+## HTTPS (TLS proxy)
+
+The app can terminate TLS in front of the plain HTTP server: enable
+**Server tab → HTTPS (TLS proxy)**, pick a PKCS#12 identity (`.p12`), and set
+its password + HTTPS port (default 8443). Network.framework decrypts and
+forwards to the loopback HTTP server, so every route behaves identically —
+including token auth. `GET /health` then reports `"tls_enabled":true` and
+`"tls_port":<port>`.
+
+Generate an identity with openssl:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -subj "/CN=<your-lan-hostname>" \
+  -keyout key.pem -out cert.pem -days 3650
+openssl pkcs12 -export -inkey key.pem -in cert.pem -out identity.p12 -passout pass:<password>
+```
+
+Self-signed certs work for LAN clients that pin/trust them; for public
+hostnames terminate TLS at your reverse proxy instead.
+
 ## `GET /`
 
 Returns the upload page (HTML form).

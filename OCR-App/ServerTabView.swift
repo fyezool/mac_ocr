@@ -11,6 +11,18 @@ struct ServerTabView: View {
     private var tokenBinding: Binding<String> {
         Binding(get: { server.authToken }, set: { server.authToken = $0 })
     }
+    private var tlsEnabledBinding: Binding<Bool> {
+        Binding(get: { server.tlsEnabled }, set: { server.tlsEnabled = $0 })
+    }
+    private var tlsPortBinding: Binding<String> {
+        Binding(get: { server.tlsPortString }, set: { server.tlsPortString = $0 })
+    }
+    private var tlsPathBinding: Binding<String> {
+        Binding(get: { server.tlsIdentityPath }, set: { server.tlsIdentityPath = $0 })
+    }
+    private var tlsPasswordBinding: Binding<String> {
+        Binding(get: { server.tlsIdentityPassword }, set: { server.tlsIdentityPassword = $0 })
+    }
 
     var body: some View {
         ScrollView {
@@ -108,6 +120,16 @@ struct ServerTabView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(server.authRequired ? .green : .orange)
+
+                if let tlsURL = server.tlsURLString {
+                    Text("HTTPS: \(tlsURL)")
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                } else if let tlsError = server.tlsError {
+                    Text("TLS: \(tlsError)")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
         }
         .padding(16)
@@ -162,6 +184,55 @@ struct ServerTabView: View {
             )
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            Divider()
+
+            Toggle("HTTPS (TLS proxy)", isOn: tlsEnabledBinding)
+                .toggleStyle(.checkbox)
+                .font(.subheadline.bold())
+                .disabled(server.isRunning)
+                .help(
+                    "Terminate TLS with Network.framework and forward to the plain server on loopback"
+                )
+
+            if server.tlsEnabled {
+                HStack(spacing: 8) {
+                    Text("HTTPS port:")
+                        .font(.subheadline)
+                        .frame(width: 92, alignment: .leading)
+                    TextField("8443", text: tlsPortBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
+                        .disabled(server.isRunning)
+                    Spacer()
+                }
+
+                HStack(spacing: 8) {
+                    Text("Identity (.p12):")
+                        .font(.subheadline)
+                        .frame(width: 92, alignment: .leading)
+                    TextField("path to .p12 identity", text: tlsPathBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(server.isRunning)
+                    Button("Choose…") { server.presentTLSIdentityPanel() }
+                        .disabled(server.isRunning)
+                }
+
+                HStack(spacing: 8) {
+                    Text("Password:")
+                        .font(.subheadline)
+                        .frame(width: 92, alignment: .leading)
+                    SecureField("PKCS#12 password", text: tlsPasswordBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(server.isRunning)
+                }
+
+                Text(
+                    "Generate with: openssl req -x509 -newkey rsa:2048 -nodes -subj \"/CN=<host>\" -keyout key.pem -out cert.pem -days 3650 && openssl pkcs12 -export -inkey key.pem -in cert.pem -out identity.p12"
+                )
+                .font(.caption.monospaced())
+                .foregroundStyle(.tertiary)
+            }
         }
         .padding(16)
         .background(.fill.quinary)

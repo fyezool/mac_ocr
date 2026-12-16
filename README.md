@@ -120,9 +120,12 @@ notarization.
 > **⚠️ Security:** by default the LAN server has **no authentication** — anyone
 > who can reach the listening interface can submit files for OCR. Set a token in
 > **Server tab → Server Settings → Token** to require `X-OCR-Token` /
-> `Authorization: Bearer` on `POST /ocr` (the port is also configurable there).
-> Even with a token, use it only on networks you trust, and expose it externally
-> only through your own reverse proxy (e.g. OPNsense) with access control.
+> `Authorization: Bearer` on `POST /ocr` (the port is also configurable there),
+> and optionally enable the **HTTPS (TLS proxy)** with your own `.p12` identity
+> (see `API.md`). The server binds all interfaces; the displayed address is the
+> primary LAN IP. Even with token + TLS, use it only on networks you trust, and
+> expose it externally only through your own reverse proxy (e.g. OPNsense) with
+> access control.
 
 API details in [`API.md`](API.md). Notable options:
 - `?format=json` or `?format=txt` — output format

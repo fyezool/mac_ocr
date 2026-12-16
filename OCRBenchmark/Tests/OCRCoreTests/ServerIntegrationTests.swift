@@ -307,6 +307,101 @@ final class ServerIntegrationTests: XCTestCase {
         XCTAssertTrue(body.contains("\"auth_required\":false"), body)
     }
 
+    /// Session delegate that trusts any server cert (test-only, for the
+    /// loopback self-signed TLS proxy).
+    private final class TrustAnyDelegate: NSObject, URLSessionDelegate {
+        func urlSession(
+            _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+            completionHandler:
+                @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            if let trust = challenge.protectionSpace.serverTrust {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            } else {
+                completionHandler(.performDefaultHandling, nil)
+            }
+        }
+    }
+
+    private func makeTestIdentity(in dir: URL) throws -> String {
+        func run(_ args: [String]) throws {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+            p.arguments = args
+            p.standardOutput = Pipe()
+            p.standardError = Pipe()
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else {
+                throw NSError(domain: "openssl", code: Int(p.terminationStatus))
+            }
+        }
+        let key = dir.appendingPathComponent("key.pem").path
+        let cert = dir.appendingPathComponent("cert.pem").path
+        let p12 = dir.appendingPathComponent("id.p12").path
+        try run([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+            "-keyout", key, "-out", cert, "-days", "2",
+        ])
+        try run([
+            "pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12,
+            "-passout", "pass:testpass", "-name", "ocrtest",
+        ])
+        return p12
+    }
+
+    func testTLSProxyServesHTTPS() async throws {
+        guard FileManager.default.fileExists(atPath: "/usr/bin/openssl") else {
+            throw XCTSkip("openssl not available on this host")
+        }
+        guard let png = makePNG() else { return XCTFail("could not make PNG") }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ocr-tlstest-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let p12: String
+        do {
+            p12 = try makeTestIdentity(in: dir)
+        } catch {
+            throw XCTSkip("could not generate test identity: \(error)")
+        }
+
+        let (srv, _) = try await startServer()
+        defer { srv.stop() }
+
+        let tlsPort = randomPort()
+        XCTAssertTrue(
+            srv.startTLSProxy(port: tlsPort, identityPath: p12, password: "testpass"),
+            srv.tlsError ?? "TLS proxy failed to start")
+        for _ in 0..<100 where srv.tlsPort == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNotNil(srv.tlsPort, srv.tlsError ?? "TLS listener never became ready")
+
+        let session = URLSession(
+            configuration: .ephemeral, delegate: TrustAnyDelegate(), delegateQueue: nil)
+        let base = URL(string: "https://127.0.0.1:\(tlsPort)")!
+
+        // /health over HTTPS reports the TLS port.
+        let (health, hresp) = try await session.data(from: base.appendingPathComponent("health"))
+        XCTAssertEqual((hresp as? HTTPURLResponse)?.statusCode, 200)
+        let healthBody = String(data: health, encoding: .utf8) ?? ""
+        XCTAssertTrue(healthBody.contains("\"tls_enabled\":true"), healthBody)
+
+        // Full OCR round-trip through the TLS-terminating proxy.
+        let boundary = "----tls-test-\(UUID().uuidString)"
+        var req = URLRequest(url: URL(string: "https://127.0.0.1:\(tlsPort)/ocr?format=json")!)
+        req.httpMethod = "POST"
+        req.setValue(
+            "multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Self.multipartBody(
+            boundary: boundary, files: [("tls.png", png)], options: nil)
+        req.timeoutInterval = 60
+        let (data, resp) = try await session.data(for: req)
+        XCTAssertEqual((resp as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(try JSONDecoder().decode(BatchOCRResponse.self, from: data).results.count, 1)
+    }
+
     func testServerRejectsInvalidOptionsJSON() async throws {
         guard let png = makePNG() else { return XCTFail("could not make PNG") }
         let (srv, url) = try await startServer()

@@ -1,4 +1,6 @@
 import Foundation
+import Network
+import Security
 
 #if canImport(Darwin)
     import Darwin
@@ -256,7 +258,216 @@ public final class ServerManager: NSObject, @unchecked Sendable {
         notifyStatus()
     }
 
-    public func stop() { queue.async { self._stop() } }
+    public func stop() {
+        stopTLSProxy()
+        queue.async { self._stop() }
+    }
+
+    // MARK: - TLS terminating proxy (NWListener → loopback plain server)
+    //
+    // The hardened BSD-socket HTTP server above stays the only HTTP engine;
+    // this proxy terminates TLS with Network.framework and forwards raw
+    // HTTP bytes to 127.0.0.1:<port>. That keeps every existing parser/
+    // limiter/fuzz-tested path in the request path while adding HTTPS.
+    // Requires a PKCS#12 identity (.p12) — e.g.:
+    //   openssl req -x509 -newkey rsa:2048 -nodes -subj "/CN=<lan-host>" \
+    //     -keyout key.pem -out cert.pem -days 3650
+    //   openssl pkcs12 -export -inkey key.pem -in cert.pem \
+    //     -out identity.p12 -passout pass:<password>
+
+    private var tlsListener: NWListener?
+    private var tlsConnections: [NWConnection] = []
+    private let tlsConnLock = NSLock()
+    private let tlsQueue = DispatchQueue(
+        label: "ocr-tls-proxy", qos: .userInitiated, attributes: .concurrent)
+    public private(set) var tlsPort: UInt16?
+    public private(set) var tlsError: String?
+    public var isTLSProxyRunning: Bool { tlsListener != nil }
+    public var tlsURLString: String? {
+        guard isTLSProxyRunning, let tlsPort else { return nil }
+        return "https://\(address):\(tlsPort)"
+    }
+
+    @discardableResult
+    public func startTLSProxy(port: UInt16, identityPath: String, password: String?) -> Bool {
+        guard tlsListener == nil else { return true }
+        guard let identity = Self.loadTLSIdentity(path: identityPath, password: password) else {
+            tlsError = "Could not load TLS identity (check .p12 path/password)"
+            notifyStatus()
+            return false
+        }
+        guard let secIdentity = sec_identity_create(identity) else {
+            tlsError = "Could not create TLS identity"
+            notifyStatus()
+            return false
+        }
+        let tlsOptions = NWProtocolTLS.Options()
+        sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, secIdentity)
+        let params = NWParameters(tls: tlsOptions)
+        params.allowLocalEndpointReuse = true
+        guard let endpointPort = NWEndpoint.Port("\(port)") else {
+            tlsError = "Invalid TLS port \(port)"
+            notifyStatus()
+            return false
+        }
+        do {
+            let listener = try NWListener(using: params, on: endpointPort)
+            listener.stateUpdateHandler = { [weak self] state in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    self.tlsPort = listener.port?.rawValue
+                    self.tlsError = nil
+                    self.notifyStatus()
+                case .failed(let error):
+                    self.tlsError = "TLS listener failed: \(error)"
+                    self.tlsListener = nil
+                    self.notifyStatus()
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.acceptTLSConnection(connection)
+            }
+            listener.start(queue: tlsQueue)
+            tlsListener = listener
+            return true
+        } catch {
+            tlsError = "TLS listener failed to start: \(error)"
+            notifyStatus()
+            return false
+        }
+    }
+
+    public func stopTLSProxy() {
+        tlsListener?.cancel()
+        tlsListener = nil
+        tlsConnLock.lock()
+        let connections = tlsConnections
+        tlsConnections = []
+        tlsConnLock.unlock()
+        for connection in connections { connection.cancel() }
+        tlsPort = nil
+    }
+
+    private static func loadTLSIdentity(path: String, password: String?) -> SecIdentity? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+        var options: [String: Any] = [:]
+        if let password, !password.isEmpty {
+            options[kSecImportExportPassphrase as String] = password
+        }
+        var items: CFArray?
+        guard SecPKCS12Import(data as CFData, options as CFDictionary, &items) == errSecSuccess,
+            let dicts = items as? [[String: Any]],
+            let rawIdentity = dicts.first?["identity"]
+        else { return nil }
+        let identity: SecIdentity = rawIdentity as! SecIdentity
+        return identity
+    }
+
+    private func removeTLSConnection(_ connection: NWConnection) {
+        tlsConnLock.lock()
+        tlsConnections.removeAll { $0 === connection }
+        tlsConnLock.unlock()
+    }
+
+    private func acceptTLSConnection(_ connection: NWConnection) {
+        tlsConnLock.lock()
+        tlsConnections.append(connection)
+        tlsConnLock.unlock()
+        connection.start(queue: tlsQueue)
+
+        guard let backend = Self.connectLoopback(port: port) else {
+            connection.cancel()
+            removeTLSConnection(connection)
+            return
+        }
+
+        tlsPumpClient(connection, backend: backend)
+
+        // Backend → client pump (blocking thread per connection; the
+        // connection cap on the HTTP side bounds this).
+        tlsQueue.async { [weak self] in
+            guard let self else {
+                Darwin.close(backend)
+                return
+            }
+            var buf = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                let n = Darwin.read(backend, &buf, buf.count)
+                if n > 0 {
+                    connection.send(
+                        content: Data(buf.prefix(n)), completion: .contentProcessed { _ in })
+                } else {
+                    break
+                }
+            }
+            Darwin.close(backend)
+            connection.cancel()
+            self.removeTLSConnection(connection)
+        }
+    }
+
+    /// Client → backend pump (NW receive on the TLS queue), one step;
+    /// recurses via the next receive call until the client half-closes.
+    private func tlsPumpClient(_ connection: NWConnection, backend: Int32) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
+            [weak self] data, _, isComplete, error in
+            guard let self else {
+                Darwin.close(backend)
+                return
+            }
+            if let data, !data.isEmpty, !Self.writeAll(backend, data) {
+                Darwin.close(backend)
+                connection.cancel()
+                self.removeTLSConnection(connection)
+                return
+            }
+            if isComplete || error != nil {
+                // Client half-closed (or errored): signal EOF to the backend
+                // write side but keep the response pump alive — the HTTP
+                // server still owes a response.
+                Darwin.shutdown(backend, SHUT_WR)
+                return
+            }
+            self.tlsPumpClient(connection, backend: backend)
+        }
+    }
+
+    private static func connectLoopback(port: UInt16) -> Int32? {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = CFSwapInt16HostToBig(port)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard result == 0 else {
+            Darwin.close(fd)
+            return nil
+        }
+        return fd
+    }
+
+    private static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return true }
+            var written = 0
+            while written < data.count {
+                let n = Darwin.write(fd, base + written, data.count - written)
+                if n <= 0 { return false }
+                written += n
+            }
+            return true
+        }
+    }
 
     private func _stop() {
         source?.cancel()
@@ -359,8 +570,10 @@ public final class ServerManager: NSObject, @unchecked Sendable {
             sendAndClose(fd, 200, webHTML, "text/html; charset=utf-8")
             log("GET", "/", ip, "", 0, 200)
         case ("GET", "/health"):
+            let tlsField =
+                isTLSProxyRunning ? ",\"tls_port\":\(tlsPort ?? 0)" : ",\"tls_port\":null"
             let body =
-                "{\"status\":\"ok\",\"address\":\"\(address):\(port)\",\"version\":\"\(Self.serverVersion)\",\"port\":\(port),\"auth_required\":\(authToken?.isEmpty == false),\"engine_revision\":\"\(OCRService.visionRevisionLabel())\"}"
+                "{\"status\":\"ok\",\"address\":\"\(address):\(port)\",\"version\":\"\(Self.serverVersion)\",\"port\":\(port),\"auth_required\":\(authToken?.isEmpty == false),\"tls_enabled\":\(isTLSProxyRunning)\(tlsField),\"engine_revision\":\"\(OCRService.visionRevisionLabel())\"}"
             sendAndClose(fd, 200, body, "application/json")
             log("GET", "/health", ip, "", 0, 200)
         case ("GET", "/version"):
