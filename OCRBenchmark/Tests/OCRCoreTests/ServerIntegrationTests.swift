@@ -11,8 +11,9 @@ final class ServerIntegrationTests: XCTestCase {
         UInt16.random(in: 20000...49000)
     }
 
-    private func startServer() async throws -> (server: ServerManager, url: URL) {
+    private func startServer(token: String? = nil) async throws -> (server: ServerManager, url: URL) {
         let srv = ServerManager()
+        srv.authToken = token
         srv.start(port: randomPort())
         for _ in 0..<100 where !srv.isRunning {
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -65,13 +66,14 @@ final class ServerIntegrationTests: XCTestCase {
         return body
     }
 
-    private static func post(_ baseURL: URL, files: [(name: String, data: Data)], options: String?, format: String?) async throws -> (status: Int, data: Data) {
+    private static func post(_ baseURL: URL, files: [(name: String, data: Data)], options: String?, format: String?, token: String? = nil) async throws -> (status: Int, data: Data) {
         let boundary = "----test-\(UUID().uuidString)"
         var components = URLComponents(url: baseURL.appendingPathComponent("ocr"), resolvingAgainstBaseURL: false)!
         if let format { components.queryItems = [URLQueryItem(name: "format", value: format)] }
         var req = URLRequest(url: components.url!)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token { req.setValue(token, forHTTPHeaderField: "X-OCR-Token") }
         req.httpBody = multipartBody(boundary: boundary, files: files, options: options)
         req.timeoutInterval = 60
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -224,5 +226,49 @@ final class ServerIntegrationTests: XCTestCase {
         XCTAssertEqual(gs, 200)
         XCTAssertEqual(bs, 400)
         XCTAssertEqual((hr as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    func testServerRequiresTokenWhenConfigured() async throws {
+        guard let png = makePNG() else { return XCTFail("could not make PNG") }
+        let (srv, url) = try await startServer(token: "s3cr3t-token")
+        defer { srv.stop() }
+
+        // No token → 401; wrong token → 401; correct header → 200.
+        let (noToken, _) = try await Self.post(url, files: [("a.png", png)], options: nil, format: "json")
+        XCTAssertEqual(noToken, 401)
+        let (wrong, _) = try await Self.post(url, files: [("a.png", png)], options: nil, format: "json", token: "wrong")
+        XCTAssertEqual(wrong, 401)
+        let (right, data) = try await Self.post(url, files: [("a.png", png)], options: nil, format: "json", token: "s3cr3t-token")
+        XCTAssertEqual(right, 200)
+        XCTAssertEqual(try JSONDecoder().decode(BatchOCRResponse.self, from: data).results.count, 1)
+
+        // Health stays open but reports auth is required.
+        let (health, hresp) = try await URLSession.shared.data(from: url.appendingPathComponent("health"))
+        XCTAssertEqual((hresp as? HTTPURLResponse)?.statusCode, 200)
+        let healthBody = String(data: health, encoding: .utf8) ?? ""
+        XCTAssertTrue(healthBody.contains("\"auth_required\":true"), healthBody)
+        XCTAssertTrue(healthBody.contains("\"version\""), healthBody)
+    }
+
+    func testServerVersionEndpoint() async throws {
+        let (srv, url) = try await startServer()
+        defer { srv.stop() }
+
+        let (data, resp) = try await URLSession.shared.data(from: url.appendingPathComponent("version"))
+        XCTAssertEqual((resp as? HTTPURLResponse)?.statusCode, 200)
+        let body = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains("\"engine\":\"vision\""), body)
+        XCTAssertTrue(body.contains("\"engine_revision\""), body)
+        XCTAssertTrue(body.contains("\"auth_required\":false"), body)
+    }
+
+    func testServerRejectsInvalidOptionsJSON() async throws {
+        guard let png = makePNG() else { return XCTFail("could not make PNG") }
+        let (srv, url) = try await startServer()
+        defer { srv.stop() }
+
+        let (status, data) = try await Self.post(url, files: [("a.png", png)], options: "{not json", format: "json")
+        XCTAssertEqual(status, 400)
+        XCTAssertTrue(String(data: data, encoding: .utf8)?.contains("Invalid options") == true)
     }
 }

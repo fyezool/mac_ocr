@@ -56,6 +56,15 @@ public final class ServerManager: NSObject, @unchecked Sendable {
     public var onClientsChanged: (([ConnectedClient]) -> Void)?
     public var isRunning: Bool { running }
     public var port: UInt16 = 8080
+    /// Optional shared-secret token. When set (non-empty), `POST /ocr`
+    /// requires it via `X-OCR-Token` header, `Authorization: Bearer …`,
+    /// or (for the browser UI) a `?token=` query parameter.
+    public var authToken: String?
+
+    /// App marketing version (Bundle.main in the app; "dev" for the CLI).
+    public static var serverVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    }
     private(set) public var address: String = "127.0.0.1"
     private let connectionLimit = DispatchSemaphore(value: 16)
     private let ocrGateLock = NSLock()
@@ -235,9 +244,19 @@ public final class ServerManager: NSObject, @unchecked Sendable {
             sendAndClose(fd, 200, webHTML, "text/html; charset=utf-8")
             log("GET", "/", ip, "", 0, 200)
         case ("GET", "/health"):
-            sendAndClose(fd, 200, "{\"status\":\"ok\",\"address\":\"\(address):\(port)\"}", "application/json")
+            let body = "{\"status\":\"ok\",\"address\":\"\(address):\(port)\",\"version\":\"\(Self.serverVersion)\",\"port\":\(port),\"auth_required\":\(authToken?.isEmpty == false),\"engine_revision\":\"\(OCRService.visionRevisionLabel())\"}"
+            sendAndClose(fd, 200, body, "application/json")
             log("GET", "/health", ip, "", 0, 200)
+        case ("GET", "/version"):
+            let body = "{\"version\":\"\(Self.serverVersion)\",\"engine\":\"vision\",\"engine_revision\":\"\(OCRService.visionRevisionLabel())\",\"port\":\(port),\"auth_required\":\(authToken?.isEmpty == false)}"
+            sendAndClose(fd, 200, body, "application/json")
+            log("GET", "/version", ip, "", 0, 200)
         case ("POST", "/ocr"):
+            guard isAuthorized(req) else {
+                sendAndClose(fd, 401, "{\"success\":false,\"error\":\"Unauthorized\"}", "application/json")
+                log("POST", "/ocr", ip, "unauthorized", 0, 401)
+                return
+            }
             guard let length = req.contentLength, req.body.count == length else {
                 sendAndClose(fd, 400, "Invalid Content-Length", "text/plain")
                 return
@@ -303,6 +322,12 @@ public final class ServerManager: NSObject, @unchecked Sendable {
                 await handleAgentOCR(fd, ip, start, tmpFiles: tmpFiles, agent: agent, format: format)
                 return
             }
+            // Options were sent but don't decode: fail loudly instead of
+            // silently ignoring the caller's mode/language/threshold intent.
+            for (_, url) in tmpFiles { try? FileManager.default.removeItem(at: url) }
+            sendAndClose(fd, 400, "{\"success\":false,\"error\":\"Invalid options JSON\"}", "application/json")
+            log("POST", "/ocr", ip, "invalid options", CFAbsoluteTimeGetCurrent() - start, 400)
+            return
         }
 
         let allResults = await OCRService.recognizeText(paths: tmpFiles.map { $0.1.path }, fast: fast)
@@ -379,14 +404,25 @@ public final class ServerManager: NSObject, @unchecked Sendable {
             let fastItems = await OCRService.recognizeTextStructured(paths: paths, config: fastCfg)
             let pathByKey = Dictionary(uniqueKeysWithValues: tmpFiles.map { ($0.1.lastPathComponent, $0.1.path) })
             var retryPaths: [String] = []
+            var seenRetryPaths = Set<String>()
             for item in fastItems {
                 let base: String
                 if let r = item.filename.range(of: " (page ") { base = String(item.filename[..<r.lowerBound]) }
                 else { base = item.filename }
                 guard let p = pathByKey[base] else { continue }
-                let blockMin = item.blocks.map(\.confidence).min() ?? 1
-                let lowRatio = item.blocks.isEmpty ? 0 : Double(item.blocks.filter { $0.confidence < 0.5 }.count) / Double(item.blocks.count)
-                if item.text.isEmpty || (item.confidence ?? 0) < threshold || blockMin < 0.4 || lowRatio > 0.25 {
+                let blockMin = item.blocks.map(\.confidence).min()
+                let lowRatio: Double? = item.blocks.isEmpty ? nil
+                    : Double(item.blocks.filter { $0.confidence < 0.5 }.count) / Double(item.blocks.count)
+                let decision = OCRService.shouldRetry(
+                    textIsEmpty: item.text.isEmpty,
+                    meanConfidence: item.confidence,
+                    minConfidence: blockMin,
+                    lowConfidenceRatio: lowRatio,
+                    threshold: threshold
+                )
+                // Dedupe: a multi-page PDF contributes one item per page,
+                // but must be re-OCR'd once, not once per bad page.
+                if decision.retry, seenRetryPaths.insert(p).inserted {
                     retryPaths.append(p)
                 }
             }
@@ -414,9 +450,10 @@ public final class ServerManager: NSObject, @unchecked Sendable {
         if format == "html" && agent.structured == false {
             var body = ""
             for r in mapped {
-                body += "<h2>" + ServerSupport.escapeHTML(r.filename) + "</h2><pre>" + ServerSupport.escapeHTML(r.text.isEmpty ? "(no text)" : r.text) + "</pre>"
+                body += "<section><h2>" + ServerSupport.escapeHTML(r.filename) + "</h2><pre>" + ServerSupport.escapeHTML(r.text.isEmpty ? "(no text)" : r.text) + "</pre></section>"
             }
-            let html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>OCR Results</title></head><body>" + body + "</body></html>"
+            let css = "<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f5f5f7;color:#1d1d1f;padding:40px 20px;display:flex;justify-content:center}main{background:#fff;border-radius:20px;padding:32px;max-width:620px;width:100%;box-shadow:0 4px 24px rgba(0,0,0,.08)}h1{font-size:24px;margin-bottom:20px}h2{font-size:15px;margin:16px 0 8px}pre{background:#f5f5f7;border:1px solid #e5e5ea;border-radius:12px;padding:16px;white-space:pre-wrap;font-family:Menlo,monospace;font-size:13px;line-height:1.6}@media(prefers-color-scheme:dark){body{background:#1c1c1e;color:#f5f5f7}main{background:#2c2c2e}pre{background:#3a3a3c;border-color:#48484a}}</style>"
+            let html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\"><title>OCR Results</title>" + css + "</head><body><main><h1>📄 Results</h1>" + body + "</main></body></html>"
             sendAndClose(fd, 200, html, "text/html; charset=utf-8")
             log("POST", "/ocr", ip, "\(mapped.count) files", el, 200)
             return
@@ -440,8 +477,33 @@ public final class ServerManager: NSObject, @unchecked Sendable {
 
     // MARK: - Helpers
 
+    /// Token check for POST /ocr. Open when no token is configured
+    /// (the historical LAN-trusted default); constant-shape comparison is
+    /// unnecessary here — this is a LAN shared secret, not a timing oracle
+    /// worth defending beyond equality.
+    private func isAuthorized(_ req: HTTPRequest) -> Bool {
+        guard let token = authToken, !token.isEmpty else { return true }
+        if let provided = req.headers["x-ocr-token"], provided == token { return true }
+        if let auth = req.headers["authorization"],
+           auth.lowercased().hasPrefix("bearer "),
+           String(auth.dropFirst(7)) == token { return true }
+        if let provided = Self.queryValue(req.path, name: "token"), provided == token { return true }
+        return false
+    }
+
+    private static func queryValue(_ path: String, name: String) -> String? {
+        guard let q = path.firstIndex(of: "?") else { return nil }
+        for pair in path[path.index(after: q)...].split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2, kv[0] == name {
+                return kv[1].removingPercentEncoding ?? String(kv[1])
+            }
+        }
+        return nil
+    }
+
     private func send(_ fd: Int32, _ status: Int, _ body: String, _ ct: String) {
-        let st = ["200":"OK","204":"No Content","400":"Bad Request","404":"Not Found","408":"Request Timeout","413":"Payload Too Large","429":"Too Many Requests","500":"Internal Server Error","503":"Service Unavailable"][String(status)] ?? ""
+        let st = ["200":"OK","204":"No Content","400":"Bad Request","401":"Unauthorized","404":"Not Found","408":"Request Timeout","413":"Payload Too Large","429":"Too Many Requests","500":"Internal Server Error","503":"Service Unavailable"][String(status)] ?? ""
         let bd = body.data(using: .utf8) ?? Data()
         let resp = "HTTP/1.1 \(status) \(st)\r\nContent-Type: \(ct)\r\nCache-Control: no-store\r\nContent-Length: \(bd.count)\r\nConnection: close\r\n\r\n"
         guard var data = resp.data(using: .utf8) else { return }; data.append(bd)
@@ -749,7 +811,8 @@ private let webHTML = """
     for(const f of sel)fd.append('image',f);
     const url='/ocr'+(fast.checked?'?fast=1':'');
 
-    fetch(url,{method:'POST',body:fd})
+    const tok=new URLSearchParams(location.search).get('token');
+    fetch(url,{method:'POST',body:fd,headers:tok?{'X-OCR-Token':tok}:{}})
       .then(r=>{
         if(!r.ok)throw new Error('Server returned '+r.status);
         return r.text()

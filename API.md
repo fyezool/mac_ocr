@@ -20,11 +20,45 @@ Content-Type: application/json
 ```json
 {
   "status": "ok",
-  "address": "192.168.2.6:8080"
+  "address": "192.168.2.6:8080",
+  "version": "1.1.0",
+  "port": 8080,
+  "auth_required": false,
+  "engine_revision": "revision3"
+}
+```
+
+`auth_required` is `true` when a token is configured (see Authentication).
+`/health` itself never requires the token.
+
+---
+
+## `GET /version`
+
+```json
+{
+  "version": "1.1.0",
+  "engine": "vision",
+  "engine_revision": "revision3",
+  "port": 8080,
+  "auth_required": false
 }
 ```
 
 ---
+
+## Authentication (optional)
+
+Set a token in the app's **Server tab → Server Settings → Token** (persisted
+locally). When set, `POST /ocr` requires one of:
+
+- Header `X-OCR-Token: <token>`
+- Header `Authorization: Bearer <token>`
+- Query parameter `?token=<token>` (for the browser UI; it forwards the
+  page URL's `?token=` as a header automatically)
+
+Missing/wrong tokens get `401 {"success":false,"error":"Unauthorized"}`.
+With no token configured the server keeps its LAN-trusted open default.
 
 ## `GET /`
 
@@ -304,6 +338,8 @@ clipboard.
 | `400` | `{"error":"Expected multipart"}` | No multipart boundary found |
 | `400` | `{"error":"No image"}` | No file with field name `image` |
 | `400` | `{"error":"Invalid file content: <name>"}` | Uploaded bytes don't match the claimed extension (magic-byte check failed) |
+| `400` | `{"error":"Invalid options JSON"}` | An `options` field was sent but does not decode as AgentOptions JSON |
+| `401` | `{"error":"Unauthorized"}` | Token auth is configured and the supplied token is missing/wrong |
 | `413` | `{"error":"File too large (max 16MB)"}` | A single file exceeds 16MB |
 | `413` | `{"error":"Too many files"}` | More than 16 files in one request |
 | `500` | `{"error":"Write failed"}` | Could not save uploaded file to temp |

@@ -18,18 +18,30 @@ Engine (ANE). Built-in LAN HTTP server for OCR automation on the local network.
   (the benchmark raises the budget to its 16-way ceiling for `--sweep`); the
   bound reflects an empirically observed working-set performance cliff, not a
   documented Apple hardware limit
-- **Live timer** — Elapsed time shown during processing
+- **Live timer + progress** — Elapsed time and determinate per-file progress, with
+  **Cancel** (no new files/pages start after cancelling)
+- **Add Files button** (⌘O) alongside drag & drop — drops *append* (deduplicated),
+  the loaded list shows names/sizes and supports per-file removal before running
+- **Settings** (persisted) — Accurate/Fast/Adaptive mode, language presets
+  (EN, EN+MS, ZH, JA, KO, multi), auto-detect toggle, small-text enhancement,
+  custom vocabulary, adaptive threshold slider
+- **Column-aware layout** — the legacy reconstruction detects a column gutter and
+  reads left column → right column (full-width titles stay on top), guarded so
+  receipts/tables are never shredded into stacked fragments
+- **Image preview** beside each result (specific PDF page for multi-page PDFs)
 - **File dropdown** — Browse per-file results via dropdown on native and web UI
-- **Copy & Save** — Copy individual file text, copy all, save all as `.txt`
+- **Copy & Export** — Copy individual file text, copy all, export `.txt` / `.md` / `.json`
 - **Clear** — Reset to initial state
-- **Network Server** — In-process LAN HTTP server for local OCR automation
+- **Network Server** — In-process LAN HTTP server for local OCR automation, with
+  configurable port and optional shared-secret token auth for `POST /ocr`
 - **Agent API** — `POST /ocr` with an `options` JSON field returns structured
   blocks + confidence and supports `fast`/`accurate`/`adaptive` modes, language
   selection, custom vocabulary, a retry confidence threshold, and region-aware
   small-text upscaling (`enhance_small_text`)
 - **Web camera capture** — Take a photo in the web UI (requires HTTPS via your
   reverse proxy) and OCR it with the same pipeline
-- **History tab** — Records past OCR runs
+- **History tab** — Persisted past OCR runs (last 30, on disk): expand a session
+  to re-read or copy its per-file text
 - **Dark mode** — System-adaptive colors throughout
 
 ## Performance
@@ -86,12 +98,16 @@ notarization.
 
 ### GUI App
 
-1. **Drag & drop** files or folders onto the window
-2. Click **Run OCR** in the "ready" card (or press ⏎) — live timer shows progress
-3. Browse results via **file dropdown** — select a file to view its text
-4. **Copy** individual text, **Copy All**, or **Save .txt**
+1. **Drag & drop** files or folders onto the window, or click **Add Files…** (⌘O) —
+   batches append; remove individual files from the list before running
+2. Pick a **mode** (Accurate / Fast / Adaptive), **language**, and optional
+   small-text enhancement / custom words, then click **Run OCR** (or press ⏎) —
+   live timer + per-file progress, with **Cancel**
+3. Browse results via **file dropdown** — image preview sits beside its text
+4. **Copy** individual text, **Copy All**, or **Export** as `.txt` / `.md` / `.json`
 5. **✕ Clear All** to reset
-6. Use the **Fast mode** checkbox for quick pre-screening (~6× faster, may miss text)
+6. **Fast mode** is for quick pre-screening (~6× faster, may miss text);
+   **Adaptive** probes fast and retries only low-confidence files accurately
 
 ### Network Server
 
@@ -101,10 +117,12 @@ notarization.
 4. Select files or take a photo → tap **Run OCR** — results page shows dropdown + per-file output
 5. **💾 Save All** / **📋 Copy** / **✕ Clear**
 
-> **⚠️ Security:** the LAN server has **no authentication**. Anyone who can
-> reach the listening interface can submit files for OCR. Use it only on
-> networks you trust, and expose it externally only through your own reverse
-> proxy (e.g. OPNsense) with access control.
+> **⚠️ Security:** by default the LAN server has **no authentication** — anyone
+> who can reach the listening interface can submit files for OCR. Set a token in
+> **Server tab → Server Settings → Token** to require `X-OCR-Token` /
+> `Authorization: Bearer` on `POST /ocr` (the port is also configurable there).
+> Even with a token, use it only on networks you trust, and expose it externally
+> only through your own reverse proxy (e.g. OPNsense) with access control.
 
 API details in [`API.md`](API.md). Notable options:
 - `?format=json` or `?format=txt` — output format

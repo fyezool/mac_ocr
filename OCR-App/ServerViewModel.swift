@@ -12,9 +12,27 @@ final class ServerViewModel {
     var errorMessage: String?
     var clients: [ConnectedClient] = []
 
+    /// Port text-field value (validated on Start; invalid → 8080).
+    var portString: String = "8080"
+    /// Optional shared-secret token for POST /ocr. Empty = open (LAN-trusted
+    /// default, as before). Persisted locally.
+    var authToken: String = ""
+
     private let server = ServerManager()
 
-    var urlString: String { "http://\(address):8080" }
+    private static let portKey = "ocr.server.port"
+    private static let tokenKey = "ocr.server.token"
+
+    var urlString: String { "http://\(address):\(server.port)" }
+    var authRequired: Bool { !authToken.isEmpty }
+    var effectivePort: UInt16 { UInt16(portString) ?? 8080 }
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.portKey), !saved.isEmpty {
+            portString = saved
+        }
+        authToken = UserDefaults.standard.string(forKey: Self.tokenKey) ?? ""
+    }
 
     func toggle() {
         if isRunning {
@@ -25,6 +43,11 @@ final class ServerViewModel {
     }
 
     func start() {
+        // Persist current settings, then apply them to the manager.
+        UserDefaults.standard.set(portString, forKey: Self.portKey)
+        UserDefaults.standard.set(authToken, forKey: Self.tokenKey)
+        server.authToken = authToken.isEmpty ? nil : authToken
+
         server.onStatusChange = { [weak self] on, info in
             Task { @MainActor in
                 guard let self else { return }
@@ -51,12 +74,17 @@ final class ServerViewModel {
                 self?.clients = clients
             }
         }
-        server.start(port: 8080)
+        server.start(port: effectivePort)
     }
 
     func stop() {
         server.stop()
         isRunning = false
+    }
+
+    func generateToken() {
+        authToken = UUID().uuidString
+        UserDefaults.standard.set(authToken, forKey: Self.tokenKey)
     }
 
     func clearLogs() {

@@ -224,6 +224,9 @@ public struct HTTPRequest {
     public let body: Data
     public let boundary: String?
     public let contentLength: Int?
+    /// All headers with lowercased keys (used for token auth); duplicate
+    /// Content-Length is still rejected before this is stored.
+    public let headers: [String: String]
 
     public init?(data: Data) {
         guard let hdrEnd = data.range(of: "\r\n\r\n".data(using: .utf8)!) else { return nil }
@@ -247,6 +250,7 @@ public struct HTTPRequest {
         }
         // Reject duplicate Content-Length (request smuggling protection)
         if contentLengthValues.count > 1 { return nil }
+        headers = h
         contentLength = h["content-length"].flatMap(Int.init)
         if let cl = contentLength, cl < 0 { return nil }
         let payload = Data(data[hdrEnd.upperBound...])

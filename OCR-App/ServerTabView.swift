@@ -5,11 +5,19 @@ import SwiftUI
 struct ServerTabView: View {
     @Environment(ServerViewModel.self) private var server: ServerViewModel
 
+    private var portBinding: Binding<String> {
+        Binding(get: { server.portString }, set: { server.portString = $0 })
+    }
+    private var tokenBinding: Binding<String> {
+        Binding(get: { server.authToken }, set: { server.authToken = $0 })
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                     headerSection
                     statusCard
+                    settingsCard
 
                     if let err = server.errorMessage {
                         HStack {
@@ -91,7 +99,63 @@ struct ServerTabView: View {
                 Text("LAN HTTP API — the address above is reachable from local-network devices.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                Label(server.authRequired ? "Token auth is ON — POST /ocr requires X-OCR-Token" : "Token auth is OFF — anyone on the LAN can submit OCR jobs",
+                      systemImage: server.authRequired ? "lock.fill" : "lock.open")
+                    .font(.caption)
+                    .foregroundStyle(server.authRequired ? .green : .orange)
             }
+        }
+        .padding(16)
+        .background(.fill.quinary)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(.separator, lineWidth: 1)
+        )
+    }
+
+    // MARK: - Settings Card
+
+    private var settingsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Server Settings", systemImage: "gearshape")
+                .font(.headline)
+
+            HStack(spacing: 8) {
+                Text("Port:")
+                    .font(.subheadline)
+                    .frame(width: 44, alignment: .leading)
+                TextField("8080", text: portBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 90)
+                    .disabled(server.isRunning)
+                Text(server.isRunning ? "changes apply after restart" : "")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+            }
+
+            HStack(spacing: 8) {
+                Text("Token:")
+                    .font(.subheadline)
+                    .frame(width: 44, alignment: .leading)
+                SecureField("empty = no auth (LAN-trusted)", text: tokenBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(server.isRunning)
+                Button("Generate") { server.generateToken() }
+                    .disabled(server.isRunning)
+                if !server.authToken.isEmpty {
+                    Button("Clear") { server.authToken = "" }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .disabled(server.isRunning)
+                }
+            }
+
+            Text("Clients send the token as an X-OCR-Token header or Authorization: Bearer …; the web UI reads ?token= from its URL. GET / and /health stay open (except POST /ocr). Stop the server to change settings.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(16)
         .background(.fill.quinary)
