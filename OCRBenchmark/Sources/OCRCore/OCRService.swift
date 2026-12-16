@@ -463,16 +463,31 @@ public enum OCRService {
     ) async -> [OCRItem] {
         var cfg = config
         if fast { cfg.recognitionLevel = .fast }
-        let maxConcurrent = min(paths.count, Self.clampedConcurrency(cfg.maxConcurrency))
+        return await runBatch(paths: paths, config: cfg, onProgress: onProgress) { path, index, config in
+            await processPath(path, index: index, config: config)
+        }
+    }
 
-        return await withTaskGroup(of: (Int, [OCRItem]).self) { group in
+    /// Shared bounded-concurrency scheduler for all batch pipelines:
+    /// keeps `clampedConcurrency` tasks in flight, slots results by index
+    /// (original path order), and reports per-file progress. The process-
+    /// wide `VisionGate` inside each `process` closure still bounds total
+    /// in-flight Vision calls across pipelines.
+    private static func runBatch<Item: Sendable>(
+        paths: [String],
+        config: OCRConfiguration,
+        onProgress: (@Sendable (Int, Int) -> Void)?,
+        process: @escaping @Sendable (String, Int, OCRConfiguration) async -> (Int, [Item])
+    ) async -> [Item] {
+        let maxConcurrent = min(paths.count, Self.clampedConcurrency(config.maxConcurrency))
+        return await withTaskGroup(of: (Int, [Item]).self) { group in
             var index = 0
             var completedFiles = 0
-            var slots = [[OCRItem]?](repeating: nil, count: paths.count)
+            var slots = [[Item]?](repeating: nil, count: paths.count)
 
             for i in 0..<maxConcurrent {
-                let c = cfg
-                group.addTask { await processPath(paths[i], index: i, config: c) }
+                let c = config
+                group.addTask { await process(paths[i], i, c) }
             }
             index = maxConcurrent
 
@@ -482,8 +497,8 @@ public enum OCRService {
                 onProgress?(completedFiles, paths.count)
                 if index < paths.count {
                     let nextIdx = index
-                    let c = cfg
-                    group.addTask { await processPath(paths[nextIdx], index: nextIdx, config: c) }
+                    let c = config
+                    group.addTask { await process(paths[nextIdx], nextIdx, c) }
                     index += 1
                 }
             }
@@ -512,30 +527,8 @@ public enum OCRService {
     /// `RecognizeTextRequest` path so per-observation confidence is available
     /// (the macOS 26 `RecognizeDocumentsRequest` path doesn't expose it).
     public static func recognizeTextDetailed(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRDetailedItem] {
-        let maxConcurrent = min(paths.count, Self.clampedConcurrency(config.maxConcurrency))
-        return await withTaskGroup(of: (Int, [OCRDetailedItem]).self) { group in
-            var index = 0
-            var completedFiles = 0
-            var slots = [[OCRDetailedItem]?](repeating: nil, count: paths.count)
-
-            for i in 0..<maxConcurrent {
-                let c = config
-                group.addTask { await processPathDetailed(paths[i], index: i, config: c) }
-            }
-            index = maxConcurrent
-
-            for await (idx, items) in group {
-                slots[idx] = items
-                completedFiles += 1
-                onProgress?(completedFiles, paths.count)
-                if index < paths.count {
-                    let nextIdx = index
-                    let c = config
-                    group.addTask { await processPathDetailed(paths[nextIdx], index: nextIdx, config: c) }
-                    index += 1
-                }
-            }
-            return slots.compactMap { $0 }.flatMap { $0 }
+        await runBatch(paths: paths, config: config, onProgress: onProgress) { path, index, config in
+            await processPathDetailed(path, index: index, config: config)
         }
     }
 
@@ -634,16 +627,24 @@ public enum OCRService {
         }
     }
 
-    /// Probe path: always uses `RecognizeTextRequest` and returns the
-    /// reconstructed text plus confidence statistics of the non-empty
-    /// observations.
-    private static func recognizeTextWithConfidence(in data: Data, config: OCRConfiguration) async throws -> (String, ConfidenceStats) {
+    /// Single construction site for `RecognizeTextRequest` so the plain,
+    /// detailed-probe, and structured pipelines can never drift apart in
+    /// how they translate `OCRConfiguration`.
+    private static func makeTextRequest(config: OCRConfiguration) -> RecognizeTextRequest {
         var request = RecognizeTextRequest()
         request.recognitionLevel = config.recognitionLevel
         request.usesLanguageCorrection = config.usesLanguageCorrection
         request.automaticallyDetectsLanguage = config.automaticallyDetectsLanguage
         if !config.recognitionLanguages.isEmpty { request.recognitionLanguages = config.recognitionLanguages }
         if !config.customWords.isEmpty { request.customWords = config.customWords }
+        return request
+    }
+
+    /// Probe path: always uses `RecognizeTextRequest` and returns the
+    /// reconstructed text plus confidence statistics of the non-empty
+    /// observations.
+    private static func recognizeTextWithConfidence(in data: Data, config: OCRConfiguration) async throws -> (String, ConfidenceStats) {
+        let request = makeTextRequest(config: config)
         let observations = try await request.perform(on: data)
         let result = reconstructParagraphsWithConfidence(from: observations)
         return (result.text, result.stats)
@@ -723,12 +724,7 @@ public enum OCRService {
             }
         }
 
-        var request = RecognizeTextRequest()
-        request.recognitionLevel = config.recognitionLevel
-        request.usesLanguageCorrection = config.usesLanguageCorrection
-        request.automaticallyDetectsLanguage = config.automaticallyDetectsLanguage
-        if !config.recognitionLanguages.isEmpty { request.recognitionLanguages = config.recognitionLanguages }
-        if !config.customWords.isEmpty { request.customWords = config.customWords }
+        let request = makeTextRequest(config: config)
         let observations = try await request.perform(on: data)
         return reconstructParagraphs(from: observations)
     }
@@ -892,63 +888,193 @@ public enum OCRService {
     /// Same layout reconstruction as `reconstructParagraphs`, additionally
     /// returning the mean confidence of the recognized text observations.
     private static func reconstructParagraphsWithConfidence(from observations: [RecognizedTextObservation]) -> (text: String, stats: ConfidenceStats) {
-        guard !observations.isEmpty else { return ("", ConfidenceStats(mean: nil, min: nil, p10: nil, lowRatio: nil)) }
+        let lines = observations.compactMap { obs -> LayoutLine? in
+            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else { return nil }
+            let box = obs.boundingBox
+            return LayoutLine(
+                text: candidate.string,
+                confidence: candidate.confidence,
+                x: Double(box.origin.x), y: Double(box.origin.y),
+                width: Double(box.width), height: Double(box.height)
+            )
+        }
+        return reconstructLayout(lines: lines)
+    }
 
-        // Adaptive threshold from median line height
-        let heights = observations.map { $0.boundingBox.height }
+    // MARK: - Layout reconstruction (pure, column-aware)
+
+    /// One recognized line/segment in normalized Vision coordinates
+    /// (bottom-left origin, y growing upward). Internal so layout tests can
+    /// drive reconstruction without live Vision observations.
+    struct LayoutLine {
+        var text: String
+        var confidence: Float?
+        var x: Double
+        var y: Double
+        var width: Double
+        var height: Double
+
+        var right: Double { x + width }
+        var centerY: Double { y + height / 2 }
+        var centerX: Double { x + width / 2 }
+    }
+
+    /// Layout-preserving reconstruction: detects a vertical column gutter
+    /// (a whitespace strip no/crossing-few lines span), reads left column
+    /// then right column, and places full-width "spanning" lines (titles,
+    /// footers) by their vertical position. Single-column input reduces to
+    /// the original median-height threshold algorithm unchanged.
+    static func reconstructLayout(lines: [LayoutLine]) -> (text: String, stats: ConfidenceStats) {
+        let confidences = lines.compactMap { $0.confidence.map(Double.init) }
+        let stats = ConfidenceStats(
+            mean: confidences.isEmpty ? nil : confidences.reduce(0.0, +) / Double(confidences.count),
+            min: confidences.min(),
+            p10: percentile(confidences, 0.10),
+            lowRatio: confidences.isEmpty ? nil : Double(confidences.filter { $0 < 0.5 }.count) / Double(confidences.count)
+        )
+        guard !lines.isEmpty else { return ("", stats) }
+        return (reconstructColumns(lines: lines, depth: 0), stats)
+    }
+
+    private static func reconstructColumns(lines: [LayoutLine], depth: Int) -> String {
+        guard depth < 2, let columns = detectColumns(lines: lines) else {
+            return singleColumnText(lines: lines)
+        }
+        let leftText = reconstructColumns(lines: columns.left, depth: depth + 1)
+        let rightText = reconstructColumns(lines: columns.right, depth: depth + 1)
+
+        let columnLines = columns.left + columns.right
+        let maxCenterY = columnLines.map(\.centerY).max() ?? 0
+        let minCenterY = columnLines.map(\.centerY).min() ?? 0
+        let above = columns.spanning.filter { $0.centerY > maxCenterY }
+        let below = columns.spanning.filter { $0.centerY < minCenterY }
+        let middle = columns.spanning.filter { $0.centerY >= minCenterY && $0.centerY <= maxCenterY }
+
+        let parts = [
+            singleColumnText(lines: above),
+            leftText,
+            singleColumnText(lines: middle),
+            rightText,
+            singleColumnText(lines: below),
+        ]
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    /// Find a vertical gutter strip between line edges. A strip qualifies
+    /// when both sides hold a meaningful share of lines and at most a few
+    /// lines cross it (full-width titles/headers). Widest wins; ties prefer
+    /// fewer crossings.
+    private static func detectColumns(lines: [LayoutLine]) -> (left: [LayoutLine], right: [LayoutLine], spanning: [LayoutLine])? {
+        guard lines.count >= 4 else { return nil }
+        let minX = lines.map(\.x).min() ?? 0
+        let maxX = lines.map(\.right).max() ?? 0
+        let spanWidth = maxX - minX
+        guard spanWidth > 0 else { return nil }
+
+        var edgeSet = Set<Double>()
+        for line in lines { edgeSet.insert(line.x); edgeSet.insert(line.right) }
+        let edges = edgeSet.sorted()
+        guard edges.count >= 2 else { return nil }
+
+        let maxCrossing = max(2, lines.count / 10)
+        var best: (width: Double, crossings: Int, left: [LayoutLine], right: [LayoutLine], spanning: [LayoutLine])?
+
+        for i in 0..<(edges.count - 1) {
+            let s = edges[i], e = edges[i + 1]
+            let width = e - s
+            guard width >= 0.02 * spanWidth else { continue }
+            // Keep the gutter away from the margins (avoids treating a
+            // right-aligned date column or indent as a column break).
+            let mid = (s + e) / 2
+            guard mid > minX + 0.08 * spanWidth, mid < maxX - 0.08 * spanWidth else { continue }
+
+            var left: [LayoutLine] = [], right: [LayoutLine] = [], spanning: [LayoutLine] = []
+            for line in lines {
+                if line.right <= s + 1e-9 {
+                    left.append(line)
+                } else if line.x >= e - 1e-9 {
+                    right.append(line)
+                } else {
+                    spanning.append(line)
+                }
+            }
+            guard spanning.count <= maxCrossing,
+                  left.count >= 2, right.count >= 2,
+                  Double(left.count) >= 0.15 * Double(lines.count),
+                  Double(right.count) >= 0.15 * Double(lines.count)
+            else { continue }
+
+            // Column-fill guard: paragraph columns are *filled* — most lines
+            // reach toward the gutter. Tables/receipts fail this: item names
+            // stop well short of the price column, quantities sit in a narrow
+            // mid column, so neither side's edges cluster at the gutter.
+            // Without this, a receipt's Item/Qty/Amount rows get shredded
+            // into stacked single-column fragments (measured: CER 0.26→0.69).
+            let leftMinX = left.map(\.x).min() ?? s
+            let rightMaxX = right.map(\.right).max() ?? e
+            let leftColWidth = max(s - leftMinX, 0)
+            let rightColWidth = max(rightMaxX - e, 0)
+            let leftFill = Double(left.filter { $0.right >= s - 0.3 * leftColWidth }.count) / Double(left.count)
+            let rightFill = Double(right.filter { $0.x <= e + 0.3 * rightColWidth }.count) / Double(right.count)
+            // Strictly-above-half on both sides: a false split shreds row-wise
+            // documents (receipts/tables), while a missed split only loses
+            // the ordering improvement — bias toward not splitting.
+            guard leftFill > 0.5, rightFill > 0.5 else { continue }
+
+            let isBetter: Bool
+            if let current = best {
+                isBetter = width > current.width
+                    || (width == current.width && spanning.count < current.crossings)
+            } else {
+                isBetter = true
+            }
+            if isBetter {
+                best = (width, spanning.count, left, right, spanning)
+            }
+        }
+
+        guard let best else { return nil }
+        return (best.left, best.right, best.spanning)
+    }
+
+    /// Original single-column algorithm: order by center-Y (top first,
+    /// Vision y-up), insert spaces/newlines/paragraph breaks via
+    /// median-height-derived thresholds.
+    private static func singleColumnText(lines: [LayoutLine]) -> String {
+        guard !lines.isEmpty else { return "" }
+
+        let heights = lines.map(\.height)
         let medianHeight = heights.sorted()[heights.count / 2]
         let lineThreshold = max(medianHeight * 0.6, 0.015)
         let paragraphThreshold = max(medianHeight * 1.2, 0.03)
 
-        let sorted = observations.sorted { a, b in
-            let aY = a.boundingBox.origin.y + a.boundingBox.height / 2
-            let bY = b.boundingBox.origin.y + b.boundingBox.height / 2
-            if abs(aY - bY) > lineThreshold { return aY > bY }
-            return a.boundingBox.origin.x < b.boundingBox.origin.x
+        let sorted = lines.sorted { a, b in
+            if abs(a.centerY - b.centerY) > lineThreshold { return a.centerY > b.centerY }
+            return a.x < b.x
         }
 
         var result = ""
-        var lastY: CGFloat = -1
-        var lastX: CGFloat = -1
-        var confidences: [Float] = []
+        var lastY = -1.0
+        var lastX = -1.0
 
-        for obs in sorted {
-            guard let candidate = obs.topCandidates(1).first, !candidate.string.isEmpty else { continue }
-            let text = candidate.string
-            confidences.append(candidate.confidence)
-
-            let box = obs.boundingBox
-            let centerY = box.origin.y + box.height / 2
-            let centerX = box.origin.x + box.width / 2
-
+        for line in sorted {
             if lastY > 0 {
-                let dy = abs(centerY - lastY)
+                let dy = abs(line.centerY - lastY)
                 if dy > paragraphThreshold {
                     result += "\n\n"
                 } else if dy > lineThreshold {
                     result += "\n"
                 } else {
-                    let dx = centerX - lastX
-                    if dx > box.width * 0.3 {
-                        result += "  "
-                    } else {
-                        result += " "
-                    }
+                    let dx = line.centerX - lastX
+                    result += dx > line.width * 0.3 ? "  " : " "
                 }
             }
-
-            result += text
-            lastY = centerY
-            lastX = centerX
+            result += line.text
+            lastY = line.centerY
+            lastX = line.centerX
         }
 
-        let stats = ConfidenceStats(
-            mean: confidences.isEmpty ? nil : Double(confidences.reduce(0.0) { $0 + Double($1) } / Double(confidences.count)),
-            min: confidences.min().map(Double.init),
-            p10: percentile(confidences.map(Double.init), 0.10),
-            lowRatio: confidences.isEmpty ? nil : Double(confidences.filter { $0 < 0.5 }.count) / Double(confidences.count)
-        )
-        return (result, stats)
+        return result
     }
 
     private static func percentile(_ sortedSource: [Double], _ p: Double) -> Double? {
@@ -960,28 +1086,8 @@ public enum OCRService {
     // MARK: - Structured recognition (agent API)
 
     public static func recognizeTextStructured(paths: [String], config: OCRConfiguration = .default, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async -> [OCRStructuredItem] {
-        let maxConcurrent = min(paths.count, Self.clampedConcurrency(config.maxConcurrency))
-        return await withTaskGroup(of: (Int, [OCRStructuredItem]).self) { group in
-            var index = 0
-            var completedFiles = 0
-            var slots = [[OCRStructuredItem]?](repeating: nil, count: paths.count)
-            for i in 0..<maxConcurrent {
-                let c = config
-                group.addTask { await processPathStructured(paths[i], index: i, config: c) }
-            }
-            index = maxConcurrent
-            for await (idx, items) in group {
-                slots[idx] = items
-                completedFiles += 1
-                onProgress?(completedFiles, paths.count)
-                if index < paths.count {
-                    let nextIdx = index
-                    let c = config
-                    group.addTask { await processPathStructured(paths[nextIdx], index: nextIdx, config: c) }
-                    index += 1
-                }
-            }
-            return slots.compactMap { $0 }.flatMap { $0 }
+        await runBatch(paths: paths, config: config, onProgress: onProgress) { path, index, config in
+            await processPathStructured(path, index: index, config: config)
         }
     }
 
@@ -1030,12 +1136,7 @@ public enum OCRService {
     }
 
     private static func recognizeStructuredCore(in data: Data, config: OCRConfiguration) async throws -> (text: String, confidence: Double?, blocks: [OCRBlock]) {
-        var request = RecognizeTextRequest()
-        request.recognitionLevel = config.recognitionLevel
-        request.usesLanguageCorrection = config.usesLanguageCorrection
-        request.automaticallyDetectsLanguage = config.automaticallyDetectsLanguage
-        if !config.recognitionLanguages.isEmpty { request.recognitionLanguages = config.recognitionLanguages }
-        if !config.customWords.isEmpty { request.customWords = config.customWords }
+        let request = makeTextRequest(config: config)
         let observations = try await request.perform(on: data)
         let reconstruction = reconstructParagraphsWithConfidence(from: observations)
         let blocks = observations.compactMap { obs -> OCRBlock? in
@@ -1224,53 +1325,21 @@ public enum OCRService {
         return blocks.reduce(0.0) { $0 + $1.confidence } / Double(blocks.count)
     }
 
-    /// Paragraph reconstruction from enhanced blocks (mirrors the observation-
-    /// based algorithm: same thresholds and spacing rules).
+    /// Paragraph reconstruction from enhanced blocks, via the same pure
+    /// layout function as the observation path (column-aware included).
+    /// Malformed rects (fewer than 4 components) are dropped instead of
+    /// being subscripted — the previous implementation could crash on them.
     private static func reconstructParagraphs(fromBlocks blocks: [OCRBlock]) -> String {
-        guard !blocks.isEmpty else { return "" }
-
-        let heights = blocks.map { $0.rect.count >= 4 ? $0.rect[3] : 0 }
-        let median = heights.sorted()[heights.count / 2]
-        let lineThreshold = max(median * 0.6, 0.015)
-        let paragraphThreshold = max(median * 1.2, 0.03)
-
-        let sorted = blocks.enumerated().sorted { a, b in
-            let aRect = a.element.rect, bRect = b.element.rect
-            let aY = aRect[1] + aRect[3] / 2
-            let bY = bRect[1] + bRect[3] / 2
-            if abs(aY - bY) > lineThreshold { return aY > bY }
-            return aRect[0] < bRect[0]
+        let lines = blocks.compactMap { block -> LayoutLine? in
+            guard block.rect.count >= 4 else { return nil }
+            return LayoutLine(
+                text: block.text,
+                confidence: Float(block.confidence),
+                x: block.rect[0], y: block.rect[1],
+                width: block.rect[2], height: block.rect[3]
+            )
         }
-
-        var result = ""
-        var lastY = -1.0
-        var lastX = -1.0
-        for (_, block) in sorted {
-            let rect = block.rect
-            let centerY = rect[1] + rect[3] / 2
-            let centerX = rect[0] + rect[2] / 2
-
-            if lastY > 0 {
-                let dy = abs(centerY - lastY)
-                if dy > paragraphThreshold {
-                    result += "\n\n"
-                } else if dy > lineThreshold {
-                    result += "\n"
-                } else {
-                    let dx = centerX - lastX
-                    if dx > rect[2] * 0.3 {
-                        result += "  "
-                    } else {
-                        result += " "
-                    }
-                }
-            }
-
-            result += block.text
-            lastY = centerY
-            lastX = centerX
-        }
-        return result
+        return reconstructLayout(lines: lines).text
     }
 
     /// Downscale an image whose decoded pixel count exceeds the budget.

@@ -282,6 +282,87 @@ final class OCRCoreTests: XCTestCase {
         XCTAssertEqual(box.seen.map(\.0), Array(1...2))
     }
 
+    // MARK: - Layout reconstruction (pure)
+
+    private func line(_ text: String, x: Double, y: Double, w: Double = 0.4, h: Double = 0.03, conf: Float? = nil) -> OCRService.LayoutLine {
+        OCRService.LayoutLine(text: text, confidence: conf, x: x, y: y, width: w, height: h)
+    }
+
+    func testLayoutSingleColumnOrderingAndBreaks() {
+        // Input deliberately scrambled; Vision y-up, so y=0.90 is the top line.
+        let lines = [
+            line("New para", x: 0.1, y: 0.75, conf: 0.8),
+            line("Second line", x: 0.1, y: 0.865, conf: 0.4),
+            line("First line", x: 0.1, y: 0.90, conf: 0.9),
+        ]
+        let result = OCRService.reconstructLayout(lines: lines)
+        XCTAssertEqual(result.text, "First line\nSecond line\n\nNew para")
+        XCTAssertEqual(result.stats.mean ?? 0, 0.7, accuracy: 1e-6)
+        XCTAssertEqual(result.stats.min ?? 0, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(result.stats.lowRatio ?? 0, 1.0 / 3.0, accuracy: 1e-6)
+    }
+
+    func testLayoutTwoColumnReadsLeftThenRight() {
+        let lines = [
+            line("R1", x: 0.55, y: 0.90),
+            line("L1", x: 0.05, y: 0.90),
+            line("R2", x: 0.55, y: 0.85),
+            line("L2", x: 0.05, y: 0.85),
+            line("L3", x: 0.05, y: 0.80),
+        ]
+        let text = OCRService.reconstructLayout(lines: lines).text
+        XCTAssertLessThan(text.range(of: "L3")!.lowerBound, text.range(of: "R1")!.lowerBound,
+                          "left column must finish before right column starts: \(text)")
+        XCTAssertEqual(text, "L1\n\nL2\n\nL3\n\nR1\n\nR2")
+    }
+
+    func testLayoutSpanningTitleStaysFirst() {
+        let lines = [
+            line("L1", x: 0.05, y: 0.90),
+            line("R1", x: 0.55, y: 0.90),
+            line("Title", x: 0.05, y: 0.96, w: 0.9),
+            line("L2", x: 0.05, y: 0.85),
+            line("R2", x: 0.55, y: 0.85),
+            line("L3", x: 0.05, y: 0.80),
+        ]
+        let text = OCRService.reconstructLayout(lines: lines).text
+        XCTAssertTrue(text.hasPrefix("Title"), "spanning title should lead: \(text)")
+        XCTAssertLessThan(text.range(of: "L3")!.lowerBound, text.range(of: "R1")!.lowerBound)
+    }
+
+    func testLayoutFullWidthLinesDoNotFalseTriggerColumns() {
+        let lines = (0..<5).map { i in
+            line("Line\(i)", x: 0.05, y: 0.90 - Double(i) * 0.05, w: 0.9)
+        }
+        let text = OCRService.reconstructLayout(lines: lines).text
+        XCTAssertTrue(text.hasPrefix("Line0"))
+        XCTAssertTrue(text.hasSuffix("Line4"))
+    }
+
+    func testLayoutReceiptRowsAreNotShreddedIntoColumns() {
+        // Receipt geometry (measured on corpus/receipt.png): short item
+        // names, narrow qty column, right-aligned amounts sharing rows.
+        // A gutter exists between columns, but the fill guard must reject
+        // it so rows stay row-wise instead of stacking per column.
+        var lines: [OCRService.LayoutLine] = []
+        let rows: [(String, String, String)] = [
+            ("Nasi Lemak", "2", "RM 12.00"),
+            ("Mee Goreng", "1", "RM 8.50"),
+            ("Teh Tarik", "2", "RM 4.00"),
+            ("Kopi 0", "1", "RM 2.50"),
+        ]
+        for (i, row) in rows.enumerated() {
+            let y = 0.90 - Double(i) * 0.10
+            lines.append(line(row.0, x: 0.02, y: y, w: 0.12))
+            lines.append(line(row.1, x: 0.25, y: y, w: 0.02))
+            lines.append(line(row.2, x: 0.35, y: y, w: 0.09))
+        }
+        let text = OCRService.reconstructLayout(lines: lines).text
+        let amount1 = text.range(of: "RM 12.00")!.lowerBound
+        let item2 = text.range(of: "Mee Goreng")!.lowerBound
+        XCTAssertLessThan(amount1, item2, "receipt rows must stay row-wise: \(text)")
+    }
+
     func testAdaptiveReturnsItemsInOrderIncludingMissingFile() async throws {
         let p1 = try writeTempPNG(text: "Adaptive hello")
         defer { try? FileManager.default.removeItem(atPath: p1) }
